@@ -3,7 +3,7 @@
 These exercise the corners the construct- and format-level tests skip past: the
 non-string reject paths of every format, the optional-dependency error, the
 type-translation fallbacks, and the structural-check rejects. Where vtjson has a
-defined behaviour for the same input, the case asserts parity against it rather
+defined behavior for the same input, the case asserts parity against it rather
 than asserting valgebra in isolation.
 """
 
@@ -170,7 +170,7 @@ def test_ip_address_rejects_an_unknown_version() -> None:
 # --- Construct edge branches --------------------------------------------------
 
 
-def test_close_to_honours_a_relative_tolerance() -> None:
+def test_close_to_honors_a_relative_tolerance() -> None:
     near = vg.close_to(1.0, rel_tol=0.01)
     assert near.is_valid(1.005) is True
     assert near.is_valid(1.5) is False

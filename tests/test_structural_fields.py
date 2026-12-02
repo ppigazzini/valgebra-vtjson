@@ -24,7 +24,7 @@ dict=True)` against a mapping's items, `protocol(cls)` against an object's
 attributes, and the first two under `lax`. A class that is not a `TypedDict`
 carries no `__total__`, so its fields are required unless a hint says
 otherwise; a `Protocol` and a `NamedTuple` written as a schema are read by their
-attributes. Neither library recognises `typing_extensions`' `TypedDict` as one,
+attributes. Neither library recognizes `typing_extensions`' `TypedDict` as one,
 so written as a schema it is a class like any other, which both read alike.
 
 vtjson reads an optional attribute the value lacks anyway, and `getattr` raises

@@ -210,8 +210,7 @@ def test_validate_lax_mode_and_subs():
 
 
 def test_prefix_tail_lists_and_heterogeneous_maps_are_supported():
-    # Previously-ledgered structural gaps, now expressible through valgebra.
-    # Prefix plus repeated tail: a str, then zero or more ints.
+    # A prefix plus a repeated tail: a str, then zero or more ints.
     vg.validate([str, int, ...], ["x"])
     vg.validate([str, int, ...], ["x", 1, 2])
     with pytest.raises(vg.ValidationError):

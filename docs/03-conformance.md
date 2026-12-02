@@ -74,7 +74,7 @@ decides differently.
 | Error report | one first-failure string, at the first place its walk meets: a record's wrong value in the value's key order, a missing key in the order a `set` of the keys hands them over, which moves with the hash seed | one structured violation, the first of valgebra's report: a record's failures come by field name, whatever order the schema declares its keys in and the value holds them in, a missing key in its name's place, and the walk stops at the failure it reports. The message opens with the name the call was given and the path as vtjson spells them, `request['worker_info']['worker_arch']`, before valgebra's expectation, which names a failed check by the name vtjson's message gives its schema, `a passing div(3,remainder=1)` or a rule's own name; `code`, `path`, `expected` and `value` are valgebra's | Read `err.code`/`err.path` instead of parsing a message. A value wrong at two keys is told of the one first by name, which need not be the one vtjson names. |
 | `float` | also admits `int` | mapped to `union(int, float)`, so the decision matches | None — parity holds. valgebra's own `float` is floats-only, equal to vtjson's `float_`. |
 | A named schema in a refusal | `set_name(schema, name)` names a refusal by the name, `is not of type 'valid_worker_arch'` | the name is ignored, and the message names the set valgebra reads: a union of literals names every member, so fishtest's refusal of an unknown `worker_arch` lists each architecture it admits | Read `err.code`/`err.path` rather than the message. valgebra has no label a validator carries into its expectation, which is valgebra's to add, not this layer's to imitate. |
-| Labelled recursion | `set_label` + validate-time `subs` | not supported; `set_name`/`set_label` are accepted but their labels are ignored | Express recursion by self-reference, which is supported, or with valgebra's `recursive` fixpoint. |
+| Labeled recursion | `set_label` + validate-time `subs` | not supported; `set_name`/`set_label` are accepted but their labels are ignored | Express recursion by self-reference, which is supported, or with valgebra's `recursive` fixpoint. |
 | `magic` | always available (libmagic installed) | needs the `valgebra-vtjson[magic]` extra | Install the extra, or replace with a predicate. |
 | `email`, `domain_name` | always available | need the `valgebra-vtjson[formats]` extra | Install the extra. |
 | A value that raises under inspection | most constructs let the exception out of `validate`, so a value with a raising `__len__`, `__contains__`, `__eq__` or property crashes the call | the value is rejected, and the violation names the value rather than the predicate that inspected it | Catch `ValidationError`, not the value's own exception. A rejection where vtjson crashes is the one direction this layer does not follow it. |
@@ -112,7 +112,7 @@ nothing. Strictness reaches a recursive record like any other.
 Strictness reaches the record a combinator carries: `lax(union({"a": int},
 str))` frees the record's undeclared keys, as it does in vtjson, and so do
 `intersect`, `ifthen`, `cond`, `complement`, `filter`, `set_name` and `protocol`.
-`set_label` is the exception, and it is vtjson's: a labelled schema is validated
+`set_label` is the exception, and it is vtjson's: a labeled schema is validated
 strictly whatever the ambient flag says, so neither an enclosing `lax` nor
 `validate(strict=False)` reaches inside it.
 

@@ -12,7 +12,7 @@ layer varies over whether or not anyone tests it.
 
 ## What changes underneath
 
-Each row is a CPython behaviour, not a configuration choice — it does not expire
+Each row is a CPython behavior, not a configuration choice — it does not expire
 and it cannot be fixed here.
 
 | Question the layer asks | Answer before | Answer from |
@@ -22,7 +22,7 @@ and it cannot be fixed here.
 
 ## What each one does if it is missed
 
-- **Two spellings of a union.** Recognising one origin and not the other leaves
+- **Two spellings of a union.** Recognizing one origin and not the other leaves
   half the unions handed over whole, so laxness and translated arguments stop at
   them. Both spellings are listed.
 - **The bare `typing.Union` becoming a class.** From 3.14 it is
@@ -74,7 +74,7 @@ a GIL build's.
 ## The limit
 
 The ends are not a proof about the middle. They catch the common case, where a
-behaviour changed once and stayed changed; they would miss a behaviour that
+behavior changed once and stayed changed; they would miss a behavior that
 changed and changed back. CI runs every interpreter in the matrix, and that is
 what actually covers the range — the local pair is for finding the break before
 it gets there.

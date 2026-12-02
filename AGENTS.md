@@ -141,7 +141,7 @@ what to do instead.
   red row is a guess that happens to pass.
 
 - **Sweep a surface, not an example.** A rule applied to one shape and not to its
-  neighbours is this layer's recurring defect. When you fix a shape, enumerate
+  neighbors is this layer's recurring defect. When you fix a shape, enumerate
   the shapes beside it and compare both columns against the oracle across the
   cross-product.
 

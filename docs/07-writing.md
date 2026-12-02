@@ -8,8 +8,8 @@ apply here unchanged.** State the page contract first; say what a schema means a
 a set of values; separate a verified fact from a decision; describe a gap as a
 gap; verify the claim against the tree; never pin a number or a list that a gate
 owns; state the limit; show the command; no history in shipped prose; pair every
-prohibition with an alternative; cut anything that does not help implement or
-verify.
+prohibition with an alternative; write American English, names included; cut
+anything that does not help implement or verify.
 
 What follows is what this repository adds.
 
@@ -28,7 +28,7 @@ the narrative stays where it was written.
 
 ## Say which library decides
 
-Every sentence about behaviour is about one of three things, and blurring them
+Every sentence about behavior is about one of three things, and blurring them
 is this repository's characteristic prose defect:
 
 - what **vtjson** does — checkable against the pinned oracle;

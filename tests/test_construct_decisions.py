@@ -107,7 +107,7 @@ ROWS: list[tuple[str, Callable[[Any], object], list[object]]] = [
     # 3.11 it is not a class, so reading it by `isinstance(schema, type)` alone
     # drops it to the constant branch, where it admits only itself.
     ("Any", lambda m: Any, [1, "a", None, [], {"a": 1}, object()]),  # noqa: ARG005
-    # `close_to` measures numbers vtjson recognises as such. A `Decimal` or a
+    # `close_to` measures numbers vtjson recognizes as such. A `Decimal` or a
     # `Fraction` compares fine under `math.isclose` and is not one of them.
     (
         "close_to(1.0)",

@@ -514,7 +514,7 @@ def _called(schema: Callable[..., object]) -> CompiledValidator:
         raise SchemaError(msg) from None
 
     # valgebra calls a callable in metadata, except a typing form, which it
-    # reads as metadata it does not recognise and ignores. vtjson calls every
+    # reads as metadata it does not recognize and ignores. vtjson calls every
     # callable schema, `Iterable[int]` and a generic alias included, so the
     # call is made through a function of this module, which valgebra calls.
     def called(obj: object) -> bool:
@@ -1036,7 +1036,7 @@ def _translate(
 def _named_outright(
     schema: object, *, exact: bool, open_records: bool
 ) -> CompiledValidator | None:
-    """Translate a schema vtjson recognises by what it is, or return `None`.
+    """Translate a schema vtjson recognizes by what it is, or return `None`.
 
     vtjson asks these before what kind of thing a schema is. A `NewType` --
     anything carrying `__name__` and `__supertype__` -- and a `TypeAliasType`
@@ -1068,7 +1068,7 @@ def _named_outright(
     return _translate_container(schema, named, exact=exact, open_records=open_records)
 
 
-# vtjson recognises `typing`'s alias class alone, which exists from 3.12.
+# vtjson recognizes `typing`'s alias class alone, which exists from 3.12.
 # `typing_extensions` defines a class of its own on every supported release,
 # and vtjson reads one as a callable, as `_unplaced` does.
 _TYPE_ALIAS: type | None = getattr(typing, "TypeAliasType", None)
@@ -1147,7 +1147,7 @@ def _translate_callable(schema: Callable[..., object]) -> CompiledValidator:
 
 # The generics whose arguments are schemas. Both spellings of a union are listed:
 # before 3.14 `X | Y` and `Union[X, Y]` report different origins.
-_PARAMETERISED = (list, set, frozenset, tuple, dict, Union, UnionType)
+_PARAMETERIZED = (list, set, frozenset, tuple, dict, Union, UnionType)
 
 
 def _translated_generic(
@@ -1164,7 +1164,7 @@ def _translated_generic(
         # vtjson reads a tuple's arguments as it reads a tuple written out, so a
         # `...` among them and laxness over the positions after them read alike.
         return _translate_tuple(get_args(schema), open_records=open_records)
-    if origin in _PARAMETERISED:
+    if origin in _PARAMETERIZED:
         kind = _COUNTED.get(origin)
         if kind is not None:
             _arguments(schema, kind)
@@ -1264,7 +1264,7 @@ def _translated_alias(
     Annotated[int, ge(0)]]` — is not one of those. Translating the arguments
     first is what carries the construct through.
     """
-    if origin not in _PARAMETERISED:
+    if origin not in _PARAMETERIZED:
         return schema
     arguments = tuple(
         item
@@ -1276,7 +1276,7 @@ def _translated_alias(
         # Built as a union of the translated arguments: a translated argument
         # is a validator, and `Union` of one is a form for valgebra to read.
         return _union(*arguments)
-    # A subscriptable origin, since `_PARAMETERISED` lists only those.
+    # A subscriptable origin, since `_PARAMETERIZED` lists only those.
     return origin[arguments]  # ty: ignore[not-subscriptable]
 
 

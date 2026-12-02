@@ -443,7 +443,7 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Laxness reaches every record a schema names, wherever it is written: a
   sequence's undeclared positions, a class that declares keys, a record inside a
   subscripted generic, and the record a combinator carries. `set_label` is the
-  exception, as in vtjson, which validates a labelled schema strictly whatever
+  exception, as in vtjson, which validates a labeled schema strictly whatever
   the ambient flag says.
 - An empty dict declares no clause, so under laxness every mapping belongs.
 - A record keeps the clauses it declares when strictness changes what it admits,

@@ -1,6 +1,6 @@
 """Translation keys state on a schema's identity, so identity is an axis.
 
-Finding a cycle means recognising a container the descent is already inside, and
+Finding a cycle means recognizing a container the descent is already inside, and
 that recognition is by `id`. Two things follow, and neither is checked anywhere
 else: a schema object written in several places is not a cycle and must not be
 read as one, and the state that records the descent belongs to one thread.

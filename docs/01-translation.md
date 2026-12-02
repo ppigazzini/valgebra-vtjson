@@ -78,7 +78,7 @@ read as a predicate, it is metadata valgebra drops, and admits every value.
 Three kinds are **structural** — the hints the class declares, checked against
 the value, with the value's own class never consulted:
 
-| kind | recognised by | denotes |
+| kind | recognized by | denotes |
 |---|---|---|
 | `TypedDict` | `is_typeddict` | a mapping whose items match the hints |
 | `Protocol` | `_is_protocol` | an object whose attributes match the hints |
@@ -260,7 +260,7 @@ refused when the schema is validated, under every construct and wrapper alike.
 
 **`lax`, `strict` and `set_label` settle the mode rather than carry it.** Each
 is deferred like any construct and builds with its own mode whatever it is
-handed, so the innermost wrapper decides. vtjson validates a labelled schema
+handed, so the innermost wrapper decides. vtjson validates a labeled schema
 strictly whatever the ambient flag says, so an enclosing `lax` does not reach
 the record inside and neither does `validate(strict=False)`.
 
@@ -332,7 +332,7 @@ The wrapping itself is free when it is not needed: `recursive` collapses to the
 body when the body never reaches back, so a container that does become a
 fixpoint but holds no back edge translates to the node it would have anyway.
 
-This is not the labelled recursion the ledger records as unsupported. That is
+This is not the labeled recursion the ledger records as unsupported. That is
 `set_label` plus validate-time `subs`, a different feature; a dict that simply
 holds itself uses none of it.
 

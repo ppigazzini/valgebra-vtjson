@@ -8,7 +8,7 @@ schema it names means to vtjson: a `float` that admits an `int`, a dict whose
 
 The axis is what the name stands for, crossed with the kind of name and the
 positions a schema can sit in. A `typing_extensions.TypeAliasType` is a class
-of its own on every supported interpreter, which vtjson does not recognise as
+of its own on every supported interpreter, which vtjson does not recognize as
 an alias; it is a callable vtjson refuses, and `test_callable_forms.py` holds
 it.
 

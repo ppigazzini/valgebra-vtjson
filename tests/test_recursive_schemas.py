@@ -5,7 +5,7 @@ dict holding itself is a recursive schema rather than an infinite descent. The
 set it denotes is the *least* fixpoint: a shape reachable only by infinite
 nesting has no finite member, so `x = [x]` admits nothing at all.
 
-Recursion by self-reference is not the labelled mechanism. `set_label` plus
+Recursion by self-reference is not the labeled mechanism. `set_label` plus
 validate-time `subs` is a different feature, and a dict that simply contains
 itself uses none of it.
 """

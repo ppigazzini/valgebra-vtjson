@@ -236,7 +236,7 @@ def test_no_annotation_names_a_generic_without_its_parameters() -> None:
         for path in sorted((_ROOT / "vtjson_compat").glob("*.py"))
         if (found := _bare_generics(ast.parse(path.read_text(encoding="utf-8"))))
     }
-    assert not bare, f"unparameterised annotations: {bare}"
+    assert not bare, f"unparameterized annotations: {bare}"
 
 
 def test_only_one_module_imports_valgebra() -> None:

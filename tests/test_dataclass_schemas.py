@@ -131,7 +131,7 @@ def test_a_dataclass_decides_as_vtjson_does_wherever_it_is_written(
     )
 
 
-class _Colour(enum.Flag):
+class _Color(enum.Flag):
     RED = 1
     GREEN = 2
 
@@ -143,7 +143,7 @@ class _Number(enum.IntEnum):
 @pytest.mark.parametrize(
     ("schema", "values"),
     [
-        (_Colour, [_Colour.RED, _Colour.RED | _Colour.GREEN, _Colour(0), 1]),
+        (_Color, [_Color.RED, _Color.RED | _Color.GREEN, _Color(0), 1]),
         (_Number, [_Number.ONE, 1, True, "1"]),
     ],
     ids=["Flag", "IntEnum"],

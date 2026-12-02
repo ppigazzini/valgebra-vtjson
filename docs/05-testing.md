@@ -31,7 +31,7 @@ testing nothing, and it will still be green.
 ## Sweep a surface, not an example
 
 The recurring defect in this layer is **a rule applied to one shape and not to
-its neighbours** — laxness reaching dicts but not sequences, then not
+its neighbors** — laxness reaching dicts but not sequences, then not
 `TypedDict`s, then not through generic aliases. An example tests the shape you
 thought of.
 
@@ -97,7 +97,7 @@ page, and vtjson, the pinned oracle.
 - **A shape nobody wrote a row for.** Coverage is a statement about lines
   executed, not about schema forms enumerated. Every defect this layer has had
   was in code the suite already executed.
-- **A behaviour that differs only on an interpreter the local run skips.** See
+- **A behavior that differs only on an interpreter the local run skips.** See
   [04-interpreters.md](04-interpreters.md) — including the *build*, since a
   version and a build are not the same interpreter.
 

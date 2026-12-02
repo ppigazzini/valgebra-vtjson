@@ -17,7 +17,7 @@ permissions:
 env:
   # Take uv's build for every lane. uv otherwise prefers an interpreter the image
   # already has, which freezes that one lane at the distribution's patch while
-  # its neighbours read uv's newest, so the matrix compares builds and not only
+  # its neighbors read uv's newest, so the matrix compares builds and not only
   # releases.
   UV_PYTHON_PREFERENCE: only-managed
 

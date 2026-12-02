@@ -124,7 +124,7 @@ def test_a_hostile_value_is_reported_as_a_value(
 
 
 def test_unique_admits_unhashable_members_as_vtjson_does() -> None:
-    """Hashing is an optimisation, and failing at it is not an answer.
+    """Hashing is an optimization, and failing at it is not an answer.
 
     vtjson tries `len(set(obj))` and, when that raises for any reason, falls
     through to a comparison scan that never hashes. Two distinct objects

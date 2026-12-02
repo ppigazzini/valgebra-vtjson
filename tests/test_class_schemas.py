@@ -12,8 +12,8 @@ a `NamedTuple` schema is nothing like the instance check it resembles.
 
 A class declaring no hints at all constrains nothing, which makes it a schema
 that admits every value. That is vtjson's, and reproducing it is what a
-one-to-one layer owes; the alternative is a layer that cannot be used to find
-out which of the two libraries is wrong.
+one-to-one layer owes; the alternative is a layer that cannot tell which of
+the two libraries is wrong.
 """
 
 from __future__ import annotations
@@ -91,7 +91,7 @@ class _NoHints:
     """A class carrying annotations of its own is what the gate asks for."""
 
 
-class _Colour(enum.Enum):
+class _Color(enum.Enum):
     RED = "red"
 
 
@@ -113,7 +113,7 @@ VALUES: list[object] = [
     _Box(1),
     1,
     None,
-    _Colour.RED,
+    _Color.RED,
 ]
 
 ROWS: list[tuple[str, object]] = [
@@ -133,7 +133,7 @@ ROWS: list[tuple[str, object]] = [
     # Nominal: an instance check, which is what a plain class means.
     ("dataclass", _Box),
     ("class with no hints", _NoHints),
-    ("Enum", _Colour),
+    ("Enum", _Color),
 ]
 
 

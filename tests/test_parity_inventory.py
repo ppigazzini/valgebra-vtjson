@@ -89,7 +89,7 @@ _LEDGERED = frozenset({"Apply", "skip_first"})
 # generic aliases, feature-detection flags, TypeVars, and internal base classes
 # or error types. The typing generics (Mapping/Sequence/...) are the stdlib's,
 # not vtjson inventions; the layer's support for typing annotations is exercised
-# by the differential and compat suites, not catalogued here.
+# by the differential and compat suites, not cataloged here.
 _INFRASTRUCTURE = frozenset(
     {
         # Re-exported stdlib modules.

@@ -371,7 +371,7 @@ def _all_distinct(obj: object) -> bool:
         return False
     try:
         return len(items) == len({*items})
-    except Exception:  # noqa: BLE001  (hashing is an optimisation, not the answer)
+    except Exception:  # noqa: BLE001  (hashing is an optimization, not the answer)
         # An element that cannot be hashed — for any reason, not only the
         # `TypeError` an unhashable type raises — is compared instead.
         return all(a != b for i, a in enumerate(items) for b in items[i + 1 :])
@@ -553,7 +553,7 @@ def set_label(schema: object, *labels: str, debug: bool = False) -> CompiledVali
     Labels matter only with validate-time ``subs`` substitution, which is not
     supported — use the ``recursive`` fixpoint for recursion instead.
 
-    Strictness stops here. vtjson validates the labelled schema strictly whatever
+    Strictness stops here. vtjson validates the labeled schema strictly whatever
     the ambient flag says, so an enclosing ``lax`` does not reach the record
     inside, and neither does ``validate(strict=False)``. The mode is settled
     rather than carried; the translation waits for the schema to be compiled,

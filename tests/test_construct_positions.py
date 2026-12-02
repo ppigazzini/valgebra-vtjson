@@ -8,8 +8,8 @@ to a subscripted generic — and the translator classifies each of those
 positions separately.
 
 That is the axis this module runs. A rule applied in one position and not in its
-neighbour is the defect this layer keeps having, and position is where a
-construct stops being recognised as a schema at all: read as a constant, a
+neighbor is the defect this layer keeps having, and position is where a
+construct stops being recognized as a schema at all: read as a constant, a
 construct written as a dict key declares a key the mapping must carry.
 """
 

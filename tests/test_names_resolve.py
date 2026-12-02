@@ -4,7 +4,7 @@ Prose and error messages send people somewhere. A docstring naming a valgebra
 API that was never called that, or an ``ImportError`` naming the wrong extra,
 costs a reader the time it takes to discover the instruction was impossible —
 and neither the type checker nor the differential suite can see it, because
-nothing about the layer's behaviour is wrong.
+nothing about the layer's behavior is wrong.
 
 Both checks are driven from the tree rather than from a list written here: the
 valgebra names come out of `valgebra.__all__`, and the extras come out of
@@ -112,7 +112,7 @@ def test_a_missing_extra_is_named_correctly(
     """When an optional import fails, the error names the extra that supplies it."""
     extra = _extras()[distribution]
     # A `None` entry in sys.modules makes any import of that name raise, which
-    # `importlib.import_module` honours where a patched `builtins.__import__`
+    # `importlib.import_module` honors where a patched `builtins.__import__`
     # would not: import_module does not route through it.
     monkeypatch.setitem(sys.modules, module, None)
 
