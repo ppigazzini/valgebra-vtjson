@@ -75,6 +75,11 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the outcome they reached on 0.0.39 and 6 skip on 3.15 against the pinned
   oracle.
 
+    `docs/06-performance.md` is measured on it on CPython 3.15.2 against vtjson
+    2.3.0's compile-once path: the layer checks a passing value 14.7x (a bounded
+    int) to 85.4x (ten thousand ints) faster, and a regex format, which both
+    match with Python's `re`, 4.9x faster.
+
 - valgebra 0.0.29, below 0.0.30. 0.0.29 changes no answer, no message and no
   error code of 0.0.28: its own source differs in comments alone, and its wheels
   build on the newest regex, regex-automata, regex-syntax and smallvec. Every

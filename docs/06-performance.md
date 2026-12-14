@@ -49,7 +49,7 @@ interpreter — `--python cpython-3.15.2` — if the default resolves to the wro
 one.
 
 ```bash
-VIRTUAL_ENV=/tmp/bench uv pip install "valgebra==0.0.28" "vtjson==2.3.0" \
+VIRTUAL_ENV=/tmp/bench uv pip install "valgebra==0.0.40" "vtjson==2.3.0" \
   "annotated-types>=0.8" pytest pytest-benchmark
 VIRTUAL_ENV=/tmp/bench uv pip install -e . --no-deps
 /tmp/bench/bin/python -m pytest benches/bench_vtjson_compare.py \
@@ -60,23 +60,23 @@ VIRTUAL_ENV=/tmp/bench uv pip install -e . --no-deps
 ## Baseline
 
 AMD Ryzen 7 PRO 7840U (Zen 4 "Phoenix", a 2023-era mobile part) under WSL2 on
-Linux 6.18, CPython 3.15.2 standard build, valgebra 0.0.28 from PyPI, vtjson
+Linux 6.18, CPython 3.15.2 standard build, valgebra 0.0.40 from PyPI, vtjson
 2.3.0. Mean and standard deviation over at least two hundred rounds of a single
 membership check on a passing value, median of three runs, lower is better:
 
 | Family | valgebra | vtjson | valgebra faster by |
 | --- | --- | --- | --- |
-| Scalar (`int`) | 31 ns ± 13 ns | 803 ns ± 832 ns | 26.3x |
-| Union (4 arms) | 37 ns ± 16 ns | 1.86 us ± 1.77 us | 50.7x |
-| Refinement (bounded int) | 67 ns ± 29 ns | 1.01 us ± 552 ns | 15.0x |
-| Nested record + `[str, ...]` | 89 ns ± 35 ns | 3.06 us ± 4.23 us | 34.4x |
-| Mapping `{str: int}`, 50 entries | 233 ns ± 88 ns | 14.27 us ± 6.89 us | 61.2x |
-| Deep nesting (12 levels) | 248 ns ± 111 ns | 6.79 us ± 5.24 us | 27.3x |
-| Format (regex) | 274 ns ± 328 ns | 1.05 us ± 586 ns | 3.8x |
-| Record, 50 fields | 442 ns ± 191 ns | 11.05 us ± 4.38 us | 25.0x |
-| Heterogeneous `{str: int, int: bool}` | 592 ns ± 240 ns | 42.25 us ± 15.83 us | 71.4x |
-| `[int, ...]`, 10,000 elements | 11.05 us ± 4.49 us | 1252 us ± 146.89 us | 113.3x |
-| Prefix+tail `[str, int, ...]` | 40.09 us ± 13.01 us | 1250 us ± 157.07 us | 31.2x |
+| Scalar (`int`) | 28 ns ± 11 ns | 781 ns ± 1.50 us | 28.3x |
+| Union (4 arms) | 35 ns ± 12 ns | 1.91 us ± 1.12 us | 55.5x |
+| Refinement (bounded int) | 69 ns ± 22 ns | 1.02 us ± 548 ns | 14.7x |
+| Nested record + `[str, ...]` | 87 ns ± 35 ns | 3.06 us ± 1.97 us | 35.3x |
+| Format (regex) | 197 ns ± 70 ns | 959 ns ± 485 ns | 4.9x |
+| Mapping `{str: int}`, 50 entries | 230 ns ± 73 ns | 14.36 us ± 13.59 us | 62.5x |
+| Deep nesting (12 levels) | 242 ns ± 92 ns | 6.70 us ± 2.78 us | 27.7x |
+| Record, 50 fields | 420 ns ± 653 ns | 11.12 us ± 2.90 us | 26.5x |
+| Heterogeneous `{str: int, int: bool}` | 594 ns ± 363 ns | 43.95 us ± 12.87 us | 74.0x |
+| `[int, ...]`, 10,000 elements | 14.30 us ± 4.26 us | 1221 us ± 197.41 us | 85.4x |
+| Prefix+tail `[str, int, ...]` | 40.82 us ± 12.27 us | 1206 us ± 142.30 us | 29.5x |
 
 valgebra is faster on every family. The spread is wide in relative terms — a
 per-round standard deviation of a third is ordinary on a laptop under load — and
@@ -90,7 +90,7 @@ at every position — a homogeneous `[int, ...]` is one loop over one element
 schema, where a prefix and a tail is a machine that reads a different schema at
 the front.
 
-The **format** family is the narrowest at 3.8x, and it is the one place the two
+The **format** family is the narrowest at 4.9x, and it is the one place the two
 libraries run the same engine. A pattern is matched by Python's `re` on both
 sides, because the compatibility layer holds itself to `re`'s decisions:
 valgebra's native `Regex` is a Rust engine whose dialect differs on patterns
