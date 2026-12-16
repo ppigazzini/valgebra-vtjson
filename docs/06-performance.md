@@ -97,6 +97,101 @@ valgebra's native `Regex` is a Rust engine whose dialect differs on patterns
 both accept, so adopting it would change which strings a schema admits. The
 narrow margin is that choice, not a limit of the walk.
 
+## Writing a schema that is cheap to check
+
+A value is checked by valgebra's walk, in Rust, except where the layer asks
+vtjson's question in Python. So a schema is cheap where no construct in it is a
+predicate, and where it is translated once. Each count is the instructions of one
+call under `valgrind --tool=cachegrind`, on CPython 3.15.2 and valgebra 0.0.40, the
+difference of 1,200 calls and 200 divided by a thousand, with one hash seed and no
+address randomization. They move with the interpreter and the release, so read them
+against each other.
+
+**Hold the schema.** For a record of an integer, a string and a list of strings:
+
+| Call | Instructions |
+| --- | --- |
+| `compile(schema)` | 141,000 |
+| `.is_valid(value)` on the compiled schema | 1,573 |
+| `validate(compiled, value)` | 7,714 |
+| `validate(schema, value)`, one `schema` held by the caller | 22,978 |
+| `validate({...}, value)`, the schema written at the call | 213,000 |
+
+`validate` keeps the translation of a schema it was handed before, by its identity. A
+literal written at each call is a new object each time, so it is translated, and read
+for its changeable parts, on every one.
+
+**Choose the construct the walk reads.**
+
+| Schema | Value | Instructions a check |
+| --- | --- | --- |
+| `union("a", "b", "c", "d")` | `"d"` | 853 |
+| `intersect(int, ge(0))` | `5` | 1,184 |
+| `intersect([int, ...], size(1, 10))` | three integers | 1,439 |
+| `intersect(int, lambda x: x >= 0)` | `5` | 1,976 |
+| `div(3)` | `6` | 1,928 |
+| `regex("[a-z]+")` | `"abc"` | 3,460 |
+| `unique()` | ten integers | 5,356 |
+| `unique()` | ten dicts | 50,549 |
+| `email()` | `"a@b.com"` | 144,799 |
+
+- A bound written in a builtin number is valgebra's own (`gt`, `ge`, `lt`, `le`,
+  `interval`, `size`). One in a subclass of a number is asked by its own comparison, in
+  Python, as vtjson asks it.
+- A callable, `div`, `close_to`, `regex`, `glob` and the formats are Python for each
+  value: a callable costs a frame, a `regex` a match of Python's `re`, and `email` its
+  package. A kind beside one is asked first: the integer `5` costs 1,719 instructions
+  against `regex("[a-z]+")`, and 856 against `intersect(str, regex("[a-z]+"))`.
+- `unique()` hashes the items, and compares each pair where one cannot be hashed, so a
+  list of dicts grows with its square.
+
+**Key a mapping by a type or by names.**
+
+| Schema, on a dict of ten keys | Instructions a check |
+| --- | --- |
+| `{str: int}` | 1,925 |
+| ten names | 2,921 |
+| `{regex("[a-z]+[0-9]"): int}` | 86,562 |
+
+A key valgebra can spell, a name, a type, or a `str` narrowed by a `size`, keeps the
+whole mapping in the walk. A `regex`, a `glob` or an order bound as a key makes it a
+predicate that runs each clause for each key.
+
+## How the layer spends little
+
+- **A schema translated for a call is kept.** `_translated_for_a_call` in
+  `vtjson_compat/_translate.py` serves a translation while each part a caller may change
+  in place holds what it held, which is one comparison a part where a translation builds
+  every node. fishtest's run schema takes 49 us a call, where translating it each time
+  took 1,587 and vtjson takes 1,617 (CPython 3.15, one core). `_changeable_parts` lists a
+  schema's parts once, when it is kept, and the table keeps the latest 64
+  (`tests/test_kept_translations.py`).
+- **A class is valgebra's own instance check.** vtjson reads a class as `isinstance` and
+  nothing more, which is the set `instance_of` builds (`_instance_check`,
+  `test_a_dataclass_is_the_instance_check_vtjson_reads`). A dataclass checks in 36 ns where
+  a predicate took 68, and an item of a list of them in 1.4 ns where it took 33 (CPython
+  3.14).
+- **A bound is a refinement wherever the two libraries order alike.** `_ordered` and
+  `size` build valgebra's bound, and a predicate only for a bound with an order of its own
+  or one valgebra refuses, as `nan`.
+- **A mapping is one native form.** Names, types and a narrowed `str` are the clauses of
+  one record (`_translate_dict`), and which clauses also claim a declared name is settled
+  when it is built, so no value pays for the question.
+- **Distinct items are told by a set.** `unique` builds one set of the items, and compares
+  pairs only where an item cannot be hashed (`_all_distinct`).
+
+## Not taken
+
+Each would be cheaper, and would decide some value otherwise than vtjson.
+
+- **valgebra's own pattern for `regex`.** It would spare the call into Python, and it reads
+  another dialect: some strings would be admitted by one library and refused by the other.
+- **`MultipleOf` for `div`.** It asks the value's `__mod__` alone, where vtjson subtracts
+  the remainder first, so a subclass of `int` with arithmetic of its own would be decided
+  otherwise.
+- **A kept schema under a caller's own `wrapper`.** vtjson asks its `__compile__` on every
+  call, so its translation is built each time.
+
 ## Honest limits
 
 - These are a single machine class; re-run on your own hardware for absolute
