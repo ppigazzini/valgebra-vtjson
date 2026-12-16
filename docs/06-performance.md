@@ -162,15 +162,14 @@ predicate that runs each clause for each key.
 - **A schema translated for a call is kept.** `_translated_for_a_call` in
   `vtjson_compat/_translate.py` serves a translation while each part a caller may change
   in place holds what it held, which is one comparison a part where a translation builds
-  every node. fishtest's run schema takes 49 us a call, where translating it each time
-  took 1,587 and vtjson takes 1,617 (CPython 3.15, one core). `_changeable_parts` lists a
-  schema's parts once, when it is kept, and the table keeps the latest 64
-  (`tests/test_kept_translations.py`).
+  every node. The record above takes 22,978 instructions a call, where translating it
+  each time takes 213,000. `_changeable_parts` lists a schema's parts once, when it is
+  kept, and the table keeps the latest 64 (`tests/test_kept_translations.py`).
 - **A class is valgebra's own instance check.** vtjson reads a class as `isinstance` and
   nothing more, which is the set `instance_of` builds (`_instance_check`,
-  `test_a_dataclass_is_the_instance_check_vtjson_reads`). A dataclass checks in 36 ns where
-  a predicate took 68, and an item of a list of them in 1.4 ns where it took 33 (CPython
-  3.14).
+  `test_a_dataclass_is_the_instance_check_vtjson_reads`). A dataclass checks in 36 ns,
+  where a predicate takes 68, and an item of a list of them in 1.4 ns, where a predicate
+  takes 33 (CPython 3.14).
 - **A bound is a refinement wherever the two libraries order alike.** `_ordered` and
   `size` build valgebra's bound, and a predicate only for a bound with an order of its own
   or one valgebra refuses, as `nan`.
