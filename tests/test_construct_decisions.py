@@ -12,6 +12,7 @@ Both columns come from one builder, so a row cannot compare two schemas.
 from __future__ import annotations
 
 import contextlib
+from collections.abc import Sequence
 from decimal import Decimal
 from fractions import Fraction
 from typing import TYPE_CHECKING, Annotated, Any, Literal, Optional
@@ -22,7 +23,7 @@ import vtjson as vt
 import vtjson_compat as vg
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
 
 class ModZero(int):
@@ -37,6 +38,13 @@ class SubZero(int):
 
     def __sub__(self, other: object) -> int:
         return 0
+
+
+class Doubled(list):
+    """A list whose iteration gives text, whatever it holds."""
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(["text"])
 
 
 class ByIndex:
@@ -66,6 +74,33 @@ def _decide(module: Any, schema: object, obj: object) -> str:
 
 # A label, a builder run once per library, and the objects to probe.
 ROWS: list[tuple[str, Callable[[Any], object], list[object]]] = [
+    # A pattern of bytes raises on text, which vtjson reads as a failure, so the
+    # schema admits nothing and its complement everything.
+    ("regex of bytes", lambda m: m.regex(b"a"), ["a", b"a", 1]),
+    (
+        "complement of a regex of bytes",
+        lambda m: m.complement(m.regex(b"a")),
+        ["a", b"a", 1],
+    ),
+    (
+        "complement of a regex",
+        lambda m: m.complement(m.regex("a")),
+        ["a", "b", 5, None],
+    ),
+    (
+        "regex matched at the start",
+        lambda m: m.regex("a+", fullmatch=False),
+        ["ab", "ba", "", 1, b"a", None],
+    ),
+    ("glob", lambda m: m.glob("a/*.py"), ["a/b.py", "x/a/b.py", "b.py", "", "a/b", 1]),
+    ("glob anchored", lambda m: m.glob("/a/*"), ["/a/b", "a/b", "/x/a/b", 1]),
+    # A value read as a list is read through its own iteration, where its class
+    # gives one.
+    (
+        "Sequence[int]",
+        lambda _m: Sequence[int],
+        [[1], ["x"], (1,), Doubled([1]), Doubled(["x"]), {1}, "a"],
+    ),
     # vtjson looks an item up with `in`, which answers by identity first, and only
     # what is an `Iterable` has items.
     (
@@ -234,3 +269,28 @@ def test_a_float_constant_stays_a_typed_singleton() -> None:
     assert exactly_one.is_valid(1.0 + 1e-12)
     assert not exactly_one.is_valid(1)
     assert not exactly_one.is_valid(True)
+
+
+@pytest.mark.parametrize("items", [[1, 1], [1, 2], [[1], [1]]], ids=str)
+def test_unique_reads_an_iterator_once(items: list[object]) -> None:
+    """An iterator has no size, and a set of its items would leave none to compare."""
+    verdicts = [_decide(m, m.unique(), iter(items)) for m in (vt, vg)]
+    assert verdicts[0] == verdicts[1]
+
+
+def _any_value(_obj: object) -> bool:
+    return True
+
+
+@pytest.mark.parametrize("library", [vt, vg], ids=["vtjson", "layer"])
+@pytest.mark.parametrize("value", [1, "x"], ids=["it admits", "it refuses"])
+def test_a_condition_is_asked_at_most_once(library: Any, value: object) -> None:
+    """`ifthen` with no else-branch settles its condition by one call, or by none."""
+    asked: list[object] = []
+
+    def condition(obj: object) -> bool:
+        asked.append(obj)
+        return obj == 1
+
+    assert _decide(library, library.ifthen(condition, _any_value), value) == "accept"
+    assert len(asked) <= 1

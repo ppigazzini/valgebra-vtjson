@@ -17,8 +17,10 @@ from typing import Any
 from ._translate import (
     SchemaError,
     _annotated,
-    _attributes_match,
+    _arm,
+    _attributes,
     _bound,
+    _carrying,
     _deferred,
     _integer,
     _named,
@@ -208,7 +210,7 @@ def union(*schemas: object) -> CompiledValidator:
     """Return the union of the given schemas (a value matching any of them)."""
     return _deferred(
         lambda *, open_records: _union(
-            *(_translate(s, open_records=open_records) for s in schemas)
+            *(_arm(s, open_records=open_records) for s in schemas)
         )
     )
 
@@ -297,61 +299,54 @@ def number() -> CompiledValidator:
     return _union(_validator(int), _validator(float))
 
 
-def _present(candidates: tuple[object, ...], obj: object) -> int | None:
-    """Count how many candidates are keys of ``obj``, or ``None`` if it has none.
-
-    The dict-key modifiers constrain a mapping. A value that is not one has no
-    keys to count, which is a different answer from a count of zero: vtjson
-    rejects it whatever the modifier's threshold is, so the two must not share
-    an encoding.
-    """
-    if not isinstance(obj, Mapping):
-        return None
-    try:
-        return sum(1 for k in candidates if k in obj)
-    except Exception:  # noqa: BLE001  (a mapping that cannot answer has no such key)
-        return None
-
-
 def _counted(
-    candidates: tuple[object, ...], obj: object, accept: Callable[[int], bool]
-) -> bool:
-    """Whether ``obj`` is a mapping whose count of ``candidates`` ``accept``s."""
-    present = _present(candidates, obj)
-    return present is not None and accept(present)
+    candidates: tuple[object, ...], least: int, most: int
+) -> CompiledValidator:
+    """Build the mappings holding from ``least`` to ``most`` of ``candidates``.
+
+    A value that is no mapping has no keys to count, and vtjson rejects it whatever
+    the threshold is. Every candidate is asked, and one named twice counts twice,
+    as vtjson counts them.
+    """
+
+    def check(obj: object) -> bool:
+        # A dict is a `Mapping`, and asking its class spares asking the ABC.
+        if type(obj) is not dict and not isinstance(obj, Mapping):
+            return False
+        present = 0
+        try:
+            for key in candidates:
+                if key in obj:
+                    present += 1
+        except Exception:  # noqa: BLE001  (a mapping that cannot answer has no such key)
+            return False
+        return least <= present <= most
+
+    return _predicate(check, _this_construct())
 
 
 @_nullary
 def keys(*required: object) -> CompiledValidator:
     """Require every listed key to be present."""
-    return _predicate(
-        lambda obj: _counted(required, obj, lambda n: n == len(required)),
-        _this_construct(),
-    )
+    return _predicate(_carrying(required), _this_construct())
 
 
 @_nullary
 def one_of(*candidates: object) -> CompiledValidator:
     """Require exactly one of the listed keys to be present."""
-    return _predicate(
-        lambda obj: _counted(candidates, obj, lambda n: n == 1), _this_construct()
-    )
+    return _counted(candidates, 1, 1)
 
 
 @_nullary
 def at_least_one_of(*candidates: object) -> CompiledValidator:
     """Require at least one of the listed keys to be present."""
-    return _predicate(
-        lambda obj: _counted(candidates, obj, lambda n: n >= 1), _this_construct()
-    )
+    return _counted(candidates, 1, len(candidates))
 
 
 @_nullary
 def at_most_one_of(*candidates: object) -> CompiledValidator:
     """Require at most one of the listed keys to be present."""
-    return _predicate(
-        lambda obj: _counted(candidates, obj, lambda n: n <= 1), _this_construct()
-    )
+    return _counted(candidates, 0, 1)
 
 
 @_nullary
@@ -371,10 +366,12 @@ def _all_distinct(obj: object) -> bool:
     in a list of those before it. `in` answers by identity before `==`, so one
     `nan` held twice repeats and two do not.
     """
-    if not isinstance(obj, Iterable):
+    # A list is an `Iterable`, and asking its class spares asking the ABC.
+    if type(obj) is not list and not isinstance(obj, Iterable):
         return False
     try:
-        if isinstance(obj, Sized) and len({*obj}) == len(obj):
+        # The size first: an iterator has none, and a set of it would spend it.
+        if len(obj) == len({*obj}):  # ty: ignore[invalid-argument-type]
             return True
     except Exception:  # noqa: BLE001, S110  (hashing is an optimization, not the answer)
         pass
@@ -420,6 +417,10 @@ def div(divisor: int, remainder: int = 0, name: str | None = None) -> CompiledVa
     return _predicate(check, _this_construct())
 
 
+# Named once: written in a check, `int | float` builds a union at every value.
+_NUMBER = (int, float)
+
+
 @_needs_arguments
 def close_to(
     x: float,
@@ -437,7 +438,7 @@ def close_to(
     def check(obj: object) -> bool:
         # `math.isclose` reads a `Decimal` or a `Fraction` happily; vtjson counts
         # neither as a number, so the type test decides before the tolerance does.
-        if not isinstance(obj, int | float):
+        if not isinstance(obj, _NUMBER):
             return False
         try:
             return math.isclose(obj, x, **tolerances)
@@ -511,7 +512,7 @@ def fields(d: Mapping[object, object]) -> CompiledValidator:
             name: _translate(schema, open_records=open_records)
             for name, schema in named.items()
         }
-        return _predicate(lambda obj: _attributes_match(inner, obj), construct)
+        return _attributes(inner, construct)
 
     return _deferred(build)
 

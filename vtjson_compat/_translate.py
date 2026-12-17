@@ -6,7 +6,6 @@ valgebra's native frontend (lists, ``float``), and where vtjson is lax the lax
 meaning is expressed with the algebra so the accept/reject decision matches.
 """
 
-import contextlib
 import contextvars
 import copy
 import functools
@@ -21,14 +20,13 @@ from collections.abc import (
     Callable,
     Collection,
     Container,
-    Generator,
+    Iterable,
     Mapping,
     Sequence,
 )
 from collections.abc import Set as AbstractSet
 from types import FunctionType, UnionType
 from typing import (
-    Annotated,
     Any,
     Generic,
     Literal,
@@ -42,6 +40,9 @@ from typing import (
 )
 
 from ._valgebra_api import CompiledValidator, ValidationError
+from ._valgebra_api import (
+    annotated as _annotated_by,
+)
 from ._valgebra_api import (
     anything as _anything,
 )
@@ -250,11 +251,12 @@ class _Compiled(_Waiting, compiled_schema):
         built = self._builds.get(open_records)
         if built is not None:
             return built
-        if self._held is None and _recursion().depth:
+        if self._held is None and _RECURSION.state.depth:
             return _translate(self._schema, open_records=open_records)
-        with _reading(self._held) as read:
-            built = _translate(self._schema, open_records=open_records)
-        if self._held is None:
+        built, read = _read_through(
+            self._schema, open_records=open_records, held=self._held
+        )
+        if self._held is None and read is not None:
             self._held = {key: (part, _copied(part)) for key, part in read.items()}
         self._builds[open_records] = built
         return built
@@ -302,7 +304,11 @@ def _compile(schema: object, _deferred_compiles: object = None) -> compiled_sche
     ):
         return _compile(schema.__compile__(_deferred_compiles=None))
     made = _Compiled(schema)
-    if not _recursion().depth:
+    if type(schema) is CompiledValidator:
+        # A built validator is itself in each mode, as `_deciding_itself` reads it.
+        made._builds = {False: schema, True: schema}  # noqa: SLF001
+        made.is_valid = schema.is_valid
+    elif not _RECURSION.state.depth:
         made.is_valid = made._under(open_records=False).is_valid  # noqa: SLF001
     return made
 
@@ -316,16 +322,23 @@ def _deferred(build: Callable[..., CompiledValidator]) -> CompiledValidator:
     return _Deferred(build)  # ty: ignore[invalid-explicit-return]
 
 
-def _attributes_match(inner: Mapping[Any, CompiledValidator], obj: object) -> bool:
-    """Whether ``obj`` carries every attribute in ``inner``, each satisfying it."""
-    for name, validator in inner.items():
+def _attributes(inner: Mapping[Any, CompiledValidator], name: str) -> CompiledValidator:
+    """Build the objects carrying every attribute in ``inner``, each satisfying it.
+
+    What each attribute is asked is read once, here, and never per value.
+    """
+    asked = [(attribute, validator.is_valid) for attribute, validator in inner.items()]
+
+    def check(obj: object) -> bool:
         try:
-            value = getattr(obj, name)
+            for attribute, admits in asked:
+                if not admits(getattr(obj, attribute)):
+                    return False
         except Exception:  # noqa: BLE001  (an attribute that cannot be read is absent)
             return False
-        if not validator.is_valid(value):
-            return False
-    return True
+        return True
+
+    return _predicate(check, name)
 
 
 def _annotated(schema: object) -> None:
@@ -373,7 +386,7 @@ def _structural(
     inner = {
         name: _translate(hint, open_records=open_records) for name, _, hint in declared
     }
-    return _predicate(lambda obj: _attributes_match(inner, obj), _name(schema))
+    return _attributes(inner, _name(schema))
 
 
 # vtjson reads the presence qualifiers from `typing` alone; one
@@ -415,16 +428,20 @@ def _declared_fields(schema: object) -> list[tuple[str, bool, object]]:
     return declared
 
 
-def _predicate(check: FunctionType, name: str) -> CompiledValidator:
-    """Build a validator that admits a value iff ``check(value)`` is truthy.
+def _predicate(
+    check: FunctionType | functools.partial[Any], name: str, *, kind: object = object
+) -> CompiledValidator:
+    """Build a validator that admits a ``kind`` iff ``check(value)`` is truthy.
 
     valgebra names a failed predicate by its callable's `__qualname__`, so the
     check takes ``name``, the name vtjson's message gives the schema, where the
     layer's own, ``email.<locals>.check``, would stand. Each check is made for
     its one schema, so the name renames nothing else.
+
+    valgebra asks the kind first, so a value of another calls no Python.
     """
-    check.__qualname__ = name
-    return _validator(Annotated[object, check])
+    check.__qualname__ = name  # ty: ignore[invalid-assignment]
+    return _annotated_by(kind, check)
 
 
 def _to_name(item: object) -> str:
@@ -443,14 +460,18 @@ def _generic_name(origin: object, arguments: Sequence[object]) -> str:
     return f"{_to_name(origin)}[{','.join(_to_name(item) for item in arguments)}]"
 
 
-# The name of the construct a factory is building, which the checks it makes
-# take: set by the decorator that sees the call, read in the factory's body.
-_BUILDING: contextvars.ContextVar[str] = contextvars.ContextVar("_BUILDING")
+# The call a factory is building a construct for: set by the decorator that sees
+# it, and read in the factory's body for the name the checks it makes take. Most
+# constructs make no check, so a name is written where one is asked for.
+_BUILDING: contextvars.ContextVar[
+    tuple["_CallName", tuple[object, ...], dict[str, object]]
+] = contextvars.ContextVar("_BUILDING")
 
 
 def _this_construct() -> str:
     """Return the name vtjson gives the construct being built."""
-    return _BUILDING.get()
+    named, args, kwargs = _BUILDING.get()
+    return named(args, kwargs)
 
 
 _POSITIONAL = (
@@ -512,6 +533,21 @@ class _CallName:
         return f"{self.construct}({','.join(parts)})" if parts else self.construct
 
 
+def _takes_one(schema: Callable[..., object]) -> bool:
+    """Whether ``schema`` is a plain function one positional argument fills.
+
+    Its code object answers for a fraction of the signature `inspect` builds. A
+    function with an attribute of its own may carry the signature of another, and
+    anything this does not recognize is `inspect`'s to answer.
+    """
+    if type(schema) is not FunctionType or schema.__dict__:
+        return False
+    code = schema.__code__
+    required = code.co_argcount - len(schema.__defaults__ or ())
+    fills = code.co_argcount > 0 or bool(code.co_flags & inspect.CO_VARARGS)
+    return fills and required <= 1 and not code.co_kwonlyargcount
+
+
 def _called(schema: Callable[..., object]) -> CompiledValidator:
     """Admit a value ``schema`` returns a truthy answer for, as vtjson does.
 
@@ -526,11 +562,12 @@ def _called(schema: Callable[..., object]) -> CompiledValidator:
     vtjson's admits it. The truth of the answer is read inside the same guard,
     since vtjson reads it there.
     """
-    try:
-        inspect.signature(schema).bind("test_value")
-    except TypeError:
-        msg = f"{_name(schema)!r} cannot be called with a single argument"
-        raise SchemaError(msg) from None
+    if not _takes_one(schema):
+        try:
+            inspect.signature(schema).bind("test_value")
+        except TypeError:
+            msg = f"{_name(schema)!r} cannot be called with a single argument"
+            raise SchemaError(msg) from None
 
     # valgebra calls a callable in metadata, except a typing form, which it
     # reads as metadata it does not recognize and ignores. vtjson calls every
@@ -607,7 +644,7 @@ def _as_compiled(func: _Factory) -> _Factory:
 
     @functools.wraps(func)
     def made(*args: object, **kwargs: object) -> object:
-        token = _BUILDING.set(named(args, kwargs))
+        token = _BUILDING.set((named, args, kwargs))
         try:
             return _compile(func(*args, **kwargs))
         finally:
@@ -656,7 +693,7 @@ def _wrapper_class(func: _Factory) -> _Factory:
 
     @functools.wraps(func)
     def made(*args: object, **kwargs: object) -> object:
-        token = _BUILDING.set(named(args, kwargs))
+        token = _BUILDING.set((named, args, kwargs))
         try:
             built = func(*args, **kwargs)
         finally:
@@ -675,7 +712,7 @@ def _refused_bare(schema: Callable[..., object]) -> CompiledValidator:
 
 
 def _admitting_nothing(_schema: Callable[..., object]) -> CompiledValidator:
-    return _complement(_validator(_anything))
+    return _complement(_anything)
 
 
 def _require(module: str, extra: str) -> object:
@@ -695,15 +732,22 @@ def _require(module: str, extra: str) -> object:
         raise ImportError(msg) from exc
 
 
-# Scalar types mapped to their valgebra validators. `float` follows vtjson and
-# also admits ints; `float_` is the floats-only set (valgebra's own `float`).
-_SCALAR = {
-    bool: lambda: _validator(bool),
-    int: lambda: _validator(int),
-    str: lambda: _validator(str),
-    bytes: lambda: _validator(bytes),
-    float: lambda: _union(_validator(int), _validator(float)),
+# Scalar types mapped to their valgebra validators, each built once, since a
+# validator never changes. `float` follows vtjson and also admits ints; `float_`
+# is the floats-only set (valgebra's own `float`).
+_SCALAR: dict[object, CompiledValidator] = {
+    bool: _validator(bool),
+    int: _validator(int),
+    str: _validator(str),
+    bytes: _validator(bytes),
+    float: _union(int, float),
+    type(None): _validator(None),
 }
+
+# The classes whose values valgebra reads as vtjson reads a constant, where the
+# value is of the class itself: none carries a hook, a name or metadata, so none of
+# the questions `_translate` asks first can answer.
+_CONSTANTS = frozenset({str, int, bool, bytes, type(None)})
 
 
 def _near(value: float) -> CompiledValidator:
@@ -720,9 +764,6 @@ def _near(value: float) -> CompiledValidator:
         return type(obj) is float and math.isclose(obj, value)
 
     return _predicate(check, f"close_to({_to_name(value)})")
-
-
-_RECURSION = threading.local()
 
 
 class _CycleError(Exception):
@@ -743,14 +784,15 @@ class _Recursion:
     happen at the top rather than wherever the cycle was noticed.
 
     ``read`` holds each container the translation read, by identity, which is
-    what a caller may change in place, wherever the schema holds it, and each
-    `wrapper` of a caller's own it asked. It is `None` where nobody reads it, so
-    a translation made outside `_reading` holds no schema after it. ``held``
-    gives the copies a compiled schema's later mode reads in place of the
-    containers, each beside its container, whose identity it keeps from reuse.
+    what a caller may change in place, wherever the schema holds it, and ``asked``
+    counts the answers a caller's own `wrapper` gave. ``built`` holds what each
+    construct was translated to, beside the construct, whose identity it keeps from
+    reuse. ``read`` is `None` outside `_read_through`, where nothing is recorded,
+    so a construct asked by itself leaves no schema in the thread. ``held`` gives
+    the copies a compiled schema's later mode reads in place of the containers.
     """
 
-    __slots__ = ("depth", "edges", "held", "path", "read", "targets")
+    __slots__ = ("asked", "built", "depth", "edges", "held", "path", "read", "targets")
 
     def __init__(
         self,
@@ -762,33 +804,46 @@ class _Recursion:
         self.targets: frozenset[int] = frozenset()
         self.edges: dict[tuple[int, bool, bool], CompiledValidator] = {}
         self.read = read
+        self.asked = 0
+        self.built: dict[tuple[int, bool, bool], tuple[object, CompiledValidator]] = {}
         self.held = held
 
 
-def _recursion() -> _Recursion:
-    """Return this thread's translation state."""
-    state = getattr(_RECURSION, "state", None)
-    if state is None:
-        state = _RECURSION.state = _Recursion()
-    return state
+class _Thread(threading.local):
+    """Each thread's translation in progress, made when the thread first asks."""
+
+    def __init__(self) -> None:
+        self.state = _Recursion()
 
 
-@contextlib.contextmanager
-def _reading(
+_RECURSION = _Thread()
+
+
+def _read_through(
+    schema: object,
+    *,
+    open_records: bool,
     held: Mapping[int, tuple[object, object]] | None = None,
-) -> Generator[dict[int, object]]:
-    """Give this thread a translation of its own, and what it reads of a schema."""
-    outer = _recursion()
+) -> tuple[CompiledValidator, dict[int, object] | None]:
+    """Translate ``schema`` apart from any translation under way.
+
+    Return the validator and each container the translation read, by identity, or
+    `None` where a caller's own `wrapper` answered for part of it.
+    """
+    outer = _RECURSION.state
     read: dict[int, object] = {}
-    _RECURSION.state = _Recursion(read, held)
+    state = _RECURSION.state = _Recursion(read, held)
     try:
-        yield read
+        built = _translate(schema, open_records=open_records)
+        return built, None if state.asked else read
     finally:
         _RECURSION.state = outer
 
 
 def _copied(part: object) -> object:
     """Return a copy of a container, or the container where its class makes none."""
+    if type(part) is dict or type(part) is list:
+        return part.copy()
     try:
         return copy.copy(part)
     except Exception:  # noqa: BLE001  (no copy is no reason to refuse a schema)
@@ -809,7 +864,7 @@ def _translate_container(
     call records it and starts again, so a schema that does not contain itself
     pays only for the set of containers on the current path.
     """
-    state = _recursion()
+    state = _RECURSION.state
     if state.held is not None:
         schema = state.held.get(id(schema), (schema, schema))[1]
     if state.read is not None:
@@ -833,8 +888,9 @@ def _translate_container(
                 state.path.clear()
                 state.edges.clear()
     finally:
-        state.targets = frozenset()
-        state.edges.clear()
+        if state.targets:
+            state.targets = frozenset()
+            state.edges.clear()
         state.path.clear()
 
 
@@ -846,32 +902,12 @@ def _descend(
     exact: bool,
     open_records: bool,
 ) -> CompiledValidator:
-    """Translate one container, standing in a back edge for a known cycle.
-
-    The set a cyclic schema denotes is the least fixpoint, so a shape reachable
-    only through infinite nesting has no finite member and admits nothing.
-    """
+    """Translate one container, standing in a back edge for a known cycle."""
     key = id(schema)
     if key in state.targets:
-        edge = (key, open_records, exact)
-        standing = state.edges.get(edge)
-        if standing is not None:
-            return standing
-
-        def body(placeholder: CompiledValidator) -> CompiledValidator:
-            state.edges[edge] = placeholder
-            state.path.add(key)
-            # The body counts as a descent. Without this the translations inside
-            # it would each look outermost and reset the state this one holds.
-            state.depth += 1
-            try:
-                return container(schema, open_records=open_records)
-            finally:
-                state.depth -= 1
-                state.path.discard(key)
-                del state.edges[edge]
-
-        return _recursive(body)
+        return _fixpoint(
+            state, schema, container, exact=exact, open_records=open_records
+        )
     if key in state.path:
         raise _CycleError(key)
     state.path.add(key)
@@ -881,6 +917,41 @@ def _descend(
     finally:
         state.depth -= 1
         state.path.discard(key)
+
+
+def _fixpoint(
+    state: _Recursion,
+    schema: object,
+    container: Callable[..., CompiledValidator],
+    *,
+    exact: bool,
+    open_records: bool,
+) -> CompiledValidator:
+    """Translate a container known to hold itself, or give the edge standing for it.
+
+    The set a cyclic schema denotes is the least fixpoint, so a shape reachable
+    only through infinite nesting has no finite member and admits nothing.
+    """
+    key = id(schema)
+    edge = (key, open_records, exact)
+    standing = state.edges.get(edge)
+    if standing is not None:
+        return standing
+
+    def body(placeholder: CompiledValidator) -> CompiledValidator:
+        state.edges[edge] = placeholder
+        state.path.add(key)
+        # The body counts as a descent. Without this the translations inside
+        # it would each look outermost and reset the state this one holds.
+        state.depth += 1
+        try:
+            return container(schema, open_records=open_records)
+        finally:
+            state.depth -= 1
+            state.path.discard(key)
+            del state.edges[edge]
+
+    return _recursive(body)
 
 
 def _container_translator(
@@ -927,9 +998,7 @@ def _deciding_itself(schema: object, *, open_records: bool) -> CompiledValidator
     if hasattr(schema, "__validate__"):
         return _hooked(schema, open_records=open_records)
     if isinstance(schema, wrapper):
-        read = _recursion().read
-        if read is not None:
-            read[id(schema)] = schema
+        _RECURSION.state.asked += 1
         made = schema.__compile__(_deferred_compiles=None)
         return _translate(made, open_records=open_records)
     return None
@@ -968,41 +1037,57 @@ def _named(refusal: ValidationError, name: object) -> ValidationError:
 #: bound keeps those from growing the table.
 _KEPT = 64
 
-#: What a translation read in one container: the items a caller may change, live,
-#: and the items it held. Both are held, so no identity is ever reused.
-_Held = tuple[Collection[object], list[object]]
+#: What a translation read: the names of each mapping named by strings alone,
+#: beside the mapping, and the items of every other view a caller may change,
+#: beside the view. Each is held with its items, so no identity is ever reused.
+_Held = tuple[
+    list[tuple[Mapping[object, object], list[object]]],
+    list[tuple[Collection[object], list[object]]],
+]
 
 #: Each schema `validate` and `safe_cast` translated, by its identity and its
 #: mode: the schema, held so its identity stays its own, what each container the
 #: translation read held, and the translation.
-_TRANSLATED: dict[tuple[int, bool], tuple[object, list[_Held], CompiledValidator]] = {}
+_TRANSLATED: dict[tuple[int, bool], tuple[object, _Held, CompiledValidator]] = {}
 _TRANSLATED_LOCK = threading.Lock()
 
 
-def _contents(part: object) -> list[_Held]:
-    """Return what ``part`` holds now, beside the live view a later call reads.
+def _contents(read: Iterable[object]) -> _Held:
+    """Return what each container in ``read`` holds now, beside its live view.
 
     A tuple and a frozen set hold what they held, and so does the name a
     `NewType` or an alias gives a schema, which is read as a container is.
     """
-    if isinstance(part, Mapping):
-        values = part.values()
-        return [(part, list(part)), (values, list(values))]
-    if isinstance(part, tuple | frozenset) or not isinstance(
-        part, AbstractSet | Sequence
-    ):
-        return []
-    return [(part, list(part))]
+    names: list[tuple[Mapping[object, object], list[object]]] = []
+    items: list[tuple[Collection[object], list[object]]] = []
+    for part in read:
+        if isinstance(part, Mapping):
+            keys = list(part)
+            if set(map(type, keys)) <= {str}:
+                names.append((part, keys))
+            else:
+                items.append((part, keys))
+            values = part.values()
+            items.append((values, list(values)))
+        elif isinstance(part, AbstractSet | Sequence) and not isinstance(
+            part, tuple | frozenset
+        ):
+            items.append((part, list(part)))
+    return names, items
 
 
-def _unchanged(read: list[_Held]) -> bool:
+def _unchanged(held: _Held) -> bool:
     """Whether every container a translation read holds the very items it held.
 
-    The items are compared by identity, since two equal ones may be two schemas,
-    `1` and `True` among them.
+    Items are compared by identity, since two equal ones may be two schemas, `1`
+    and `True` among them. Names are strings, equal only where they spell one key.
     """
-    for live, held in read:
-        if len(live) != len(held) or not all(map(operator.is_, live, held)):
+    names, items = held
+    for part, keys in names:
+        if list(part) != keys:
+            return False
+    for view, parts in items:
+        if len(view) != len(parts) or not all(map(operator.is_, view, parts)):
             return False
     return True
 
@@ -1018,20 +1103,22 @@ def _translated_for_a_call(schema: object, *, open_records: bool) -> CompiledVal
     read, so one in an annotation's metadata or behind a class's hint is watched
     as one in plain sight is.
 
-    A schema holding a caller's own `wrapper` is not kept, since vtjson asks its
+    A compiled schema is asked for its own build, which no change reaches. A
+    schema holding a caller's own `wrapper` is not kept, since vtjson asks its
     `__compile__` on every call, and neither is a translation asked inside
     another, which may hold a fixpoint still being closed.
     """
-    if _recursion().depth:
-        return _translate(schema, open_records=open_records)
+    if type(schema) is _Compiled:
+        return schema._under(open_records=open_records)  # noqa: SLF001
     key = (id(schema), open_records)
     kept = _TRANSLATED.get(key)
     if kept is not None and _unchanged(kept[1]):
         return kept[2]
-    with _reading() as read:
-        built = _translate(schema, open_records=open_records)
-    if not any(isinstance(part, wrapper) for part in read.values()):
-        held = [contents for part in read.values() for contents in _contents(part)]
+    if _RECURSION.state.depth:
+        return _translate(schema, open_records=open_records)
+    built, read = _read_through(schema, open_records=open_records)
+    if read is not None:
+        held = _contents(read.values())
         with _TRANSLATED_LOCK:
             _TRANSLATED.pop(key, None)
             _TRANSLATED[key] = (schema, held, built)
@@ -1053,7 +1140,41 @@ def _translate(
     its own claims — vtjson's lax mode. A validator already built is returned
     unchanged, so a wrapper cannot reach inside one and the innermost mode
     stands, as it does in vtjson.
+
+    A builtin is translated by its class, and no subclass of it, before any other
+    question. Most of a schema is written in builtins, and none carries a hook, a
+    name or metadata, so no question below can answer for one.
+
+    Any other schema met twice in one translation is built once for each mode, since
+    a caller writes a construct once and names it in many places. One built inside
+    a fixpoint still being closed may hold its back edge, and vtjson asks a
+    caller's own `wrapper` at each place, so neither is served again.
     """
+    kind = type(schema)
+    if kind is type and schema in _SCALAR:
+        return _SCALAR[schema]
+    if kind in _CONSTANTS:
+        return _validator(schema)
+    if kind in _BUILTIN:
+        return _translate_container(
+            schema, _BUILTIN[kind], exact=exact, open_records=open_records
+        )
+    state = _RECURSION.state
+    key = (id(schema), exact, open_records)
+    known = state.built.get(key)
+    if known is not None:
+        return known[1]
+    asked = state.asked
+    built = _translate_other(schema, exact=exact, open_records=open_records)
+    if state.read is not None and not state.targets and asked == state.asked:
+        state.built[key] = (schema, built)
+    return built
+
+
+def _translate_other(
+    schema: object, *, exact: bool, open_records: bool
+) -> CompiledValidator:
+    """Translate a schema that is not a plain builtin, in the order vtjson asks."""
     itself = _deciding_itself(schema, open_records=open_records)
     if itself is not None:
         return itself
@@ -1070,6 +1191,17 @@ def _translate(
     return _translate_leaf(schema, exact=exact, open_records=open_records)
 
 
+def _arm(schema: object, *, open_records: bool) -> object:
+    """Return ``schema`` as a union takes it: a constant as written, else translated.
+
+    valgebra reads a run of constants as one `Literal`, for less than it takes to
+    build a validator for each and join them.
+    """
+    if type(schema) in _CONSTANTS:
+        return schema
+    return _translate(schema, open_records=open_records)
+
+
 def _named_outright(
     schema: object, *, exact: bool, open_records: bool
 ) -> CompiledValidator | None:
@@ -1082,12 +1214,10 @@ def _named_outright(
     to valgebra, the name is read by valgebra's rules, or called, which judges
     a `NewType`'s value by its truth.
     """
-    if schema is None:
-        return _validator(None)
     if schema is Any:
         # vtjson names `Any` outright and admits everything, ahead of the class
         # arm, whose instance check would raise.
-        return _validator(_anything)
+        return _anything
     if hasattr(schema, "__name__") and hasattr(schema, "__supertype__"):
         attribute = "__supertype__"
     elif _TYPE_ALIAS is not None and isinstance(schema, _TYPE_ALIAS):
@@ -1255,15 +1385,26 @@ def _foreign_generic(
         element = _translate(arguments[0], open_records=open_records)
         inner = _validator([element, ...])
 
+    return _intersect(
+        _instance_check(origin),
+        _converted(inner, kind, _generic_name(origin, arguments)),
+    )
+
+
+def _converted(inner: CompiledValidator, kind: type, name: str) -> CompiledValidator:
+    """Build the values ``inner`` admits once each is read as ``kind``.
+
+    A value of ``kind`` itself is read as it is: a copy of it holds its items.
+    """
+    admits = inner.is_valid
+
     def check(obj: object) -> bool:
         try:
-            return inner.is_valid(kind(obj))
+            return admits(obj if type(obj) is kind else kind(obj))
         except Exception:  # noqa: BLE001  (a value that will not convert is not one)
             return False
 
-    return _intersect(
-        _instance_check(origin), _predicate(check, _generic_name(origin, arguments))
-    )
+    return _predicate(check, name)
 
 
 def _arguments(schema: object, kind: type) -> tuple[object, ...]:
@@ -1338,24 +1479,15 @@ def _foreign_container(
     over a converted value, and the class by an atom beside it.
     """
     inner = _translate(kind(schema), open_records=open_records)
-
-    def check(obj: object) -> bool:
-        try:
-            return inner.is_valid(kind(obj))
-        except Exception:  # noqa: BLE001  (a value that will not convert is not one)
-            return False
-
     return _intersect(
-        _instance_check(type(schema)), _predicate(check, _to_name(type(schema)))
+        _instance_check(type(schema)), _converted(inner, kind, _to_name(type(schema)))
     )
 
 
 def _translate_type(schema: type, *, open_records: bool = False) -> CompiledValidator:
-    builder = _SCALAR.get(schema)
-    if builder is not None:
-        return builder()
-    if schema is type(None):
-        return _validator(None)
+    scalar = _SCALAR.get(schema)
+    if scalar is not None:
+        return scalar
     if hasattr(schema, "_is_protocol"):
         # A Protocol names attributes and their types, and vtjson checks both
         # without an instance check. `runtime_checkable` decides nothing here: it
@@ -1436,16 +1568,14 @@ def _translate_list(
     ]
     if schema and schema[-1] is Ellipsis:
         # Every position is declared by the repeat, so laxness has nothing to free.
-        repeated = declared if len(schema) > 1 else [_validator(_anything)]
+        repeated = declared if len(schema) > 1 else [_anything]
         # vtjson indexes the last element here, and `[..., ...]` has none.
         return _of_own_class(schema, _validator([*repeated[:-1], repeated[-1], ...]))
     if open_records:
         # A sequence declares positions the way a record declares keys: laxly the
         # ones it does not declare are free, so an unconstrained element repeats
         # after the declared prefix.
-        return _of_own_class(
-            schema, _validator([*declared, _validator(_anything), ...])
-        )
+        return _of_own_class(schema, _validator([*declared, _anything, ...]))
     return _of_own_class(schema, _fixed_sequence(*declared))
 
 
@@ -1464,7 +1594,7 @@ def _translate_tuple(
         if item is not Ellipsis
     )
     if schema and schema[-1] is Ellipsis:
-        repeated = fixed if len(schema) > 1 else (_validator(_anything),)
+        repeated = fixed if len(schema) > 1 else (_anything,)
         # vtjson indexes the last element here, and `(..., ...)` has none.
         args = (*repeated[:-1], repeated[-1], Ellipsis)
         return _of_own_class(schema, _validator(tuple[args]))  # ty: ignore[invalid-type-form]
@@ -1472,7 +1602,7 @@ def _translate_tuple(
     # tuple literal, so build the generic alias from the translated elements.
     if open_records:
         # As for a list: the positions the tuple does not declare are free.
-        free = (*fixed, _validator(_anything), Ellipsis)
+        free = (*fixed, _anything, Ellipsis)
         return _of_own_class(schema, _validator(tuple[free]))  # ty: ignore[invalid-type-form]
     return _of_own_class(schema, _validator(tuple[fixed]))  # ty: ignore[invalid-type-form]
 
@@ -1489,18 +1619,34 @@ def _translate_set(
     # vtjson validates every member strictly whatever mode is in force, so
     # laxness stops at the set and a member's undeclared positions stay refused.
     del open_records
-    element = _union(*(_translate(item) for item in schema))
+    element = _union(*(_arm(item, open_records=False) for item in schema))
     return _of_own_class(schema, _validator(set[element]))  # ty: ignore[invalid-type-form]
 
 
 def _translate_dict(
     schema: dict[object, object], *, open_records: bool = False
 ) -> CompiledValidator:
-    if not schema:
-        # No clause at all: strictly, only the empty dict has no unclaimed key;
-        # laxly, every key is unclaimed and so every dict belongs.
-        empty = {_complement(_union()): _validator(_anything)} if open_records else {}
-        return _of_own_class(schema, _validator(empty))
+    if not _spelled_as_fields(schema):
+        return _translate_clauses(schema, open_records=open_records)
+    record: dict[object, object] = {
+        key: _translate(value, open_records=open_records)
+        for key, value in schema.items()
+    }
+    if open_records:
+        # valgebra asks a catch-all of the keys no field names, which are the ones
+        # laxness frees: in a schema of no key at all, every one.
+        record[_anything] = _anything
+    return _of_own_class(schema, _validator(record))
+
+
+def _translate_clauses(
+    schema: dict[object, object], *, open_records: bool
+) -> CompiledValidator:
+    """Translate a dict schema holding a key valgebra's literal does not spell.
+
+    Whether a key is a constant, a clause or a name spelled twice is asked of each
+    of them, where a record of plain names needs no such question.
+    """
     # A key valgebra's dict literal can spell is a record field; every other
     # key is a clause keyed by its own schema -- a key schema constraining the
     # keys it matches, or a constant matching itself, which the mapping must
@@ -1518,7 +1664,7 @@ def _translate_dict(
         if not entry.is_field
     }
     translated: dict[object, CompiledValidator] = {}
-    fields: list[tuple[str, bool, CompiledValidator]] = []
+    fields: dict[str, CompiledValidator] = {}
     for index, entry in enumerate(entries):
         if not entry.is_field:
             pattern, clause = catch_alls[index]
@@ -1537,10 +1683,10 @@ def _translate_dict(
         ]
         joined = _union(field, *alternatives) if alternatives else field
         # valgebra strips one trailing `?` as the optional mark.
-        translated[name if entry.required else f"{name}?"] = joined
-        fields.append((name, entry.required, joined))
+        fields[name if entry.required else f"{name}?"] = joined
+    translated.update(fields)
     if open_records:
-        translated[_unclaimed_key(fields, catch_alls)] = _validator(_anything)
+        translated[_unclaimed_key(catch_alls)] = _anything
     try:
         structure = _validator(translated)
     except NotImplementedError:
@@ -1553,12 +1699,7 @@ def _translate_dict(
         # `interval`, the order bounds and `size` alone narrow `object`, not
         # `str`. Its advice for such a key is to check it *beside* the mapping
         # rather than inside it, which is what this does, over the very clauses
-        # the loop above already compiled.
-        #
-        # What it costs is the structural reading of these dicts -- they decide
-        # by running the clauses rather than by the shape -- and membership is
-        # what this layer is one-to-one about. Every other dict keeps the native
-        # form.
+        # the loop above already compiled. Every other dict keeps the native form.
         structure = _clauses_beside_the_mapping(
             fields, catch_alls, open_records=open_records
         )
@@ -1569,6 +1710,23 @@ def _translate_dict(
         if entry.required and not entry.is_field and not entry.is_schema
     )
     return _intersect(built, _carries(carried)) if carried else built
+
+
+def _spelled_as_fields(schema: dict[object, object]) -> bool:
+    r"""Whether valgebra's dict literal reads each key of ``schema`` as vtjson does.
+
+    Both read a string as a field and a trailing `?` as the optional mark. They part
+    where vtjson reads `\?` as a literal `?`, and where one name is spelled twice.
+    """
+    if not set(map(type, schema)) <= {str}:
+        return False
+    names = typing.cast("dict[str, object]", schema)
+    if "?" not in "".join(names):
+        return True
+    return not any(
+        key.endswith("?") and (key.endswith("\\?") or key[:-1] in names)
+        for key in names
+    )
 
 
 class _Entry(NamedTuple):
@@ -1678,7 +1836,7 @@ def _read_key(key: object) -> tuple[object, bool]:
 
 
 def _clauses_beside_the_mapping(
-    fields: list[tuple[str, bool, CompiledValidator]],
+    fields: dict[str, CompiledValidator],
     catch_alls: dict[int, tuple[CompiledValidator, CompiledValidator]],
     *,
     open_records: bool,
@@ -1688,66 +1846,74 @@ def _clauses_beside_the_mapping(
     The reading is the one the native form gives: a declared field decides its
     own value, a key some clause claims belongs when **any** claiming clause
     admits its value, and a key no clause claims belongs only under laxness.
-    The clause a declared field carries is the one the caller already built,
-    which is the field's own schema joined with every catch-all claiming its
-    name -- a named key under two catch-alls has three ways to pass, and
-    rebuilding the field's schema alone would take two of them away.
+    ``fields`` are the native form's own, so valgebra decides every named key,
+    and Python is asked of the others alone.
     """
-    names = {name for name, _, _ in fields}
-    clauses = list(catch_alls.values())
+    if not fields and len(catch_alls) == 1 and not open_records:
+        ((pattern, clause),) = catch_alls.values()
+        return _every_key(pattern, clause)
+    clauses = [
+        (pattern.is_valid, clause.is_valid) for pattern, clause in catch_alls.values()
+    ]
+    names = frozenset(name.removesuffix("?") for name in fields)
 
-    def declared_holds(
-        obj: Mapping[object, object],
-        name: str,
-        required: bool,  # noqa: FBT001  (one row of `fields`, unpacked)
-        clause: CompiledValidator,
-    ) -> bool:
-        if name not in obj:
-            return not required
-        return clause.is_valid(obj[name])
+    def admitted(key: object, value: object) -> bool:
+        # No clause claims the key: laxness excuses it and strictness refuses it,
+        # which is what the unclaimed-key clause of the native form says.
+        free = open_records
+        for matches, admits in clauses:
+            if matches(key):
+                if admits(value):
+                    return True
+                free = False
+        return free
 
-    def claimed_holds(key: object, value: object) -> bool:
-        claiming = [clause for pattern, clause in clauses if pattern.is_valid(key)]
-        if not claiming:
-            # No clause claims it: laxness excuses the key and strictness
-            # refuses it, which is what the unclaimed-key clause of the native
-            # form says.
-            return open_records
-        return any(clause.is_valid(value) for clause in claiming)
-
-    def check(obj: object) -> bool:
-        if not isinstance(obj, Mapping):
-            return False
+    def claimed(obj: dict[object, object]) -> bool:
         try:
-            return all(
-                declared_holds(obj, name, required, clause)
-                for name, required, clause in fields
-            ) and all(
-                claimed_holds(key, value)
-                for key, value in obj.items()
-                if not (isinstance(key, str) and key in names)
-            )
+            for key, value in obj.items():
+                if not (key in names and isinstance(key, str)) and not admitted(
+                    key, value
+                ):
+                    return False
+        except Exception:  # noqa: BLE001  (a mapping that cannot answer is not one)
+            return False
+        return True
+
+    return _predicate(
+        claimed, _to_name(dict), kind=_validator({**fields, _anything: _anything})
+    )
+
+
+def _every_key(
+    pattern: CompiledValidator, clause: CompiledValidator
+) -> CompiledValidator:
+    """Build the dicts whose every key is a ``pattern`` and every value a ``clause``.
+
+    One clause claims every key, so the keys and the values are asked apart, and
+    valgebra asks the values.
+    """
+    matches = pattern.is_valid
+
+    def check(obj: dict[object, object]) -> bool:
+        try:
+            return all(map(matches, obj))
         except Exception:  # noqa: BLE001  (a mapping that cannot answer is not one)
             return False
 
-    return _intersect(_validator(dict), _predicate(check, _to_name(dict)))
+    return _predicate(check, _to_name(dict), kind=_validator({_anything: clause}))
 
 
 def _unclaimed_key(
-    fields: list[tuple[str, bool, CompiledValidator]],
     catch_alls: dict[int, tuple[CompiledValidator, CompiledValidator]],
 ) -> CompiledValidator:
-    """Build the key schema for the keys no field or clause claims.
+    """Build the key schema for the keys no clause claims.
 
     Laxness excuses a key **no** clause matches, so the permissive clause is the
-    complement of the ones that do. Giving it every key instead — which is what
-    opening a compiled record does — would subsume the narrower clauses and free
-    the keys the schema was written to constrain.
+    complement of the ones that do. Giving it every key instead would free the
+    keys the schema was written to constrain. A field needs no part in it, since
+    valgebra asks a catch-all only of the keys no field names.
     """
-    claimed = [_validator(name) for name, _, _ in fields] + [
-        pattern for pattern, _ in catch_alls.values()
-    ]
-    return _complement(_union(*claimed))
+    return _complement(_union(*(pattern for pattern, _ in catch_alls.values())))
 
 
 def _is_key_schema(key: object) -> bool:
@@ -1772,6 +1938,24 @@ def _is_key_schema(key: object) -> bool:
     )
 
 
+def _carrying(keys: tuple[object, ...]) -> FunctionType:
+    """Return the question whether a value is a mapping holding each of ``keys``."""
+
+    def check(obj: object) -> bool:
+        # A dict is a `Mapping`, and asking its class spares asking the ABC.
+        if type(obj) is not dict and not isinstance(obj, Mapping):
+            return False
+        try:
+            for key in keys:
+                if key not in obj:
+                    return False
+        except Exception:  # noqa: BLE001  (a mapping that cannot answer has no such key)
+            return False
+        return True
+
+    return check
+
+
 def _carries(keys: tuple[object, ...]) -> CompiledValidator:
     """Build the schema of mappings carrying every one of ``keys``.
 
@@ -1779,13 +1963,15 @@ def _carries(keys: tuple[object, ...]) -> CompiledValidator:
     type is a clause plus this presence check — the clause decides the value, and
     this decides that there is one.
     """
+    return _predicate(
+        _carrying(keys), f"keys({','.join(_to_name(key) for key in keys)})"
+    )
 
-    def check(obj: object) -> bool:
-        if not isinstance(obj, Mapping):
-            return False
-        try:
-            return all(key in obj for key in keys)
-        except Exception:  # noqa: BLE001  (a mapping that cannot answer has no such key)
-            return False
 
-    return _predicate(check, f"keys({','.join(_to_name(key) for key in keys)})")
+# The translator of each builtin container, by the class itself.
+_BUILTIN: dict[type, Callable[..., CompiledValidator]] = {
+    dict: _translate_dict,
+    list: _translate_list,
+    tuple: _translate_tuple,
+    set: _translate_set,
+}

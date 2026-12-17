@@ -90,6 +90,8 @@ READINGS: list[tuple[str, Callable[[Any, object], object], list[object]]] = [
     ("a dict", lambda _m, key: {key: int}, ITEMS),
     ("a lax dict", lambda m, key: m.lax({key: int}), ITEMS),
     ("a dict beside a field", lambda _m, key: {key: int, "b?": str}, ITEMS),
+    ("a dict spelling `a` before it", lambda _m, key: {"a": str, key: int}, ITEMS),
+    ("a dict spelling `a?` after it", lambda _m, key: {key: int, "a?": str}, ITEMS),
     ("fields", lambda m, key: m.fields({key: int}), ATTRIBUTES),
 ]
 

@@ -9,9 +9,12 @@ optional extras.
 """
 
 import datetime as dt
+import functools
 import ipaddress
 import pathlib
 import re
+import sys
+from typing import Any
 from urllib.parse import urlparse
 
 from ._translate import (
@@ -43,14 +46,16 @@ def regex(
         msg = f"{regex!r} is an invalid regular expression: {exc}"
         raise SchemaError(msg) from exc
     match = compiled.fullmatch if fullmatch else compiled.match
+    if isinstance(compiled.pattern, str):
+        # `re` answers every string, so valgebra calls it with no frame of the
+        # layer's between. The partial is what takes the construct's name.
+        return _predicate(functools.partial(match), _this_construct(), kind=str)
 
     def check(obj: object) -> bool:
-        if not isinstance(obj, str):
-            return False
-        try:
-            return match(obj) is not None
-        except Exception:  # noqa: BLE001  (vtjson reads a raise as a failure)
-            return False
+        # A pattern of bytes raises on every string, which vtjson reads as a
+        # failure, so the schema admits nothing and its `complement` everything.
+        del obj
+        return False
 
     return _predicate(check, _this_construct())
 
@@ -71,6 +76,9 @@ def regex_pattern() -> CompiledValidator:
     return _predicate(check, _this_construct())
 
 
+_PARSED = sys.version_info >= (3, 12)
+
+
 @_needs_arguments
 def glob(pattern: str, name: str | None = None) -> CompiledValidator:
     """Match strings against a Unix filename pattern (``PurePath.match``)."""
@@ -82,12 +90,15 @@ def glob(pattern: str, name: str | None = None) -> CompiledValidator:
     except Exception as exc:
         msg = f"{pattern!r} is not a valid filename pattern: {exc}"
         raise SchemaError(msg) from exc
+    # `match` parses a pattern handed to it as text at every value, and 3.11's
+    # takes it no other way.
+    parsed: Any = pathlib.PurePath(pattern) if _PARSED else pattern
 
     def check(obj: object) -> bool:
         if not isinstance(obj, str):
             return False
         try:
-            return pathlib.PurePath(obj).match(pattern)
+            return pathlib.PurePath(obj).match(parsed)
         except (ValueError, TypeError):
             return False
 
@@ -112,6 +123,10 @@ def url() -> CompiledValidator:
     return _predicate(check, _this_construct())
 
 
+# Named once: written in a check, `int | str` builds a union at every value.
+_ADDRESS = (int, str, bytes)
+
+
 @_nullary
 def ip_address(version: int | None = None) -> CompiledValidator:
     """Match IP addresses of the given version (4, 6, or any)."""
@@ -126,7 +141,7 @@ def ip_address(version: int | None = None) -> CompiledValidator:
         raise SchemaError(msg)
 
     def check(obj: object) -> bool:
-        if not isinstance(obj, int | str | bytes):
+        if not isinstance(obj, _ADDRESS):
             return False
         try:
             method(obj)
@@ -239,6 +254,9 @@ def domain_name(
     return _predicate(check, _this_construct())
 
 
+_BUFFER = (str, bytes)
+
+
 @_needs_arguments
 def magic(mime_type: str, name: str | None = None) -> CompiledValidator:
     """Match a buffer whose libmagic MIME type equals ``mime_type``.
@@ -251,7 +269,7 @@ def magic(mime_type: str, name: str | None = None) -> CompiledValidator:
     del name  # the construct's name, which the decorator gives it, as vtjson does
 
     def check(obj: object) -> bool:
-        if not isinstance(obj, str | bytes):
+        if not isinstance(obj, _BUFFER):
             return False
         try:
             detected = detector.from_buffer(obj, mime=True)  # ty: ignore[missing-attribute]

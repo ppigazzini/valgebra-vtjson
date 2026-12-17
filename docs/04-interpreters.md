@@ -19,6 +19,7 @@ and it cannot be fixed here.
 |---|---|---|
 | `get_origin(X \| Y)` | `types.UnionType` | `typing.Union` in 3.14 |
 | `isinstance(typing.Union, type)` | `False` | `True` in 3.14 |
+| whether `PurePath.match` takes a pattern already parsed | `False` | `True` in 3.12 |
 
 ## What each one does if it is missed
 
@@ -30,6 +31,9 @@ and it cannot be fixed here.
   instance check. valgebra reads the same object as the typing form and builds
   nothing, so the class arm asks `isinstance` itself wherever valgebra builds no
   validator, rather than letting the refusal out on one interpreter.
+
+- **A parsed `glob` pattern.** 3.11 raises on one, and the check would read the
+  raise as a refusal of every value, so `glob` hands that release the text.
 
 ## Why reading the code does not find these
 

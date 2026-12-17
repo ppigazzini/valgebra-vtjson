@@ -15,18 +15,31 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `div(3, 1)`. Each check takes the name vtjson's message gives its schema: a
   caller's callable its own name, a construct the call that made it,
   `div(3,remainder=1)`, or the `name` it was given, and a float constant
-  `close_to(1.5)`. Naming a construct adds about 1 us to the call that writes
-  it (`div(3, 1)` 3.7 to 4.9 us on CPython 3.15); a value is checked as fast as
-  before.
+  `close_to(1.5)`. The name is composed where the schema is written, so no value
+  pays for it.
 
 - `validate` and `safe_cast` keep a schema's translation and serve it while
   every part a caller may change in place holds what it held, so a schema
-  changed between two calls is read again, as vtjson reads it. They translated
-  the schema on every call, as vtjson compiles it: a call on fishtest's run
-  schema spent 1,469 of its 1,587 us translating, and now takes 49 us, where
-  vtjson's takes 1,617 (CPython 3.15, one core). A schema holding a caller's
-  own `wrapper` is translated on every call, and the table keeps the latest 64
-  schemas.
+  changed between two calls is read again, as vtjson reads it. vtjson compiles
+  the schema on every call: for a record of an integer, a string and a list of
+  strings, `validate` takes 11,700 instructions here and 281,000 there (CPython
+  3.15.2). A schema holding a caller's own `wrapper` is translated on every
+  call, and the table keeps the latest 64 schemas.
+
+- A schema is translated in fewer steps. A record of three fields compiles in
+  57,000 instructions, where vtjson's `compile` takes 254,000, so a schema
+  written at each call, which no table can keep, is validated in 81,500 against
+  284,000. A builtin is translated by its class, a record of plain names is
+  handed to valgebra as it is, and a construct named at several places is built
+  once for each mode.
+
+- A construct asks Python only what valgebra cannot decide. `regex` runs `re`'s
+  own method and is asked of strings alone; `keys`, `one_of` and `at_least_one_of`
+  tell a dict by its class; `ifthen` with no else-branch asks its condition at
+  most once; `fields` and `protocol` ask each attribute's schema directly; and a
+  mapping keyed by a `regex` leaves its named fields, and its values where the
+  pattern is the only key, to valgebra. A lax record, which frees its undeclared
+  keys, decides ten of them in 1,308 instructions.
 
 - A refusal names the place a value failed as vtjson does: its message opens
   with the name `validate` was given and the path as vtjson spells it,
@@ -76,9 +89,9 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   reached on 0.0.40 and 6 skip on 3.15 against the pinned oracle.
 
     `docs/06-performance.md` is measured on it on CPython 3.15.2 against vtjson
-    2.3.0's compile-once path: the layer checks a passing value 14.7x (a bounded
-    int) to 85.4x (ten thousand ints) faster, and a regex format, which both
-    match with Python's `re`, 4.9x faster.
+    2.3.0's compile-once path: the layer checks a passing value 14.0x (a bounded
+    int) to 96.4x (ten thousand ints) faster, and a regex format, which both
+    match with Python's `re`, 6.4x faster.
 
 - valgebra 0.0.29, below 0.0.30. 0.0.29 changes no answer, no message and no
   error code of 0.0.28: its own source differs in comments alone, and its wheels

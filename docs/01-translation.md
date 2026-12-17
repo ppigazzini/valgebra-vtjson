@@ -10,20 +10,23 @@ function and the helpers it calls.
 not arbitrary — it mirrors vtjson's own dispatch, and swapping two arms changes
 what a schema means.
 
+A schema whose class is a builtin itself, and no subclass of one, is translated by
+that class before the series: a scalar type, a plain constant, a `dict`, a `list`, a
+`tuple`, a `set`. Not one of the questions can answer for it, since it carries no
+hook, no name and no metadata.
+
 The arms, in order: a schema that is already a validator — one built, or a
 construct waiting only for a mode — returns itself; an object carrying vtjson's
 `__validate__` hook decides by it, called with the strictness in force, ahead
-of every reading of a class, as vtjson asks it; `None`; `Any`; a `NewType` or a
+of every reading of a class, as vtjson asks it; `Any`; a `NewType` or a
 `typing.TypeAliasType`, read as the schema it names by vtjson's rules rather
-than handed to valgebra, which would read that schema by its own; a class; the
-four builtin container literals (`dict`, `list`, `tuple`, set); a container
+than handed to valgebra, which would read that schema by its own; a class; a
+container written in a subclass of `dict`, `list`, `tuple` or a set; a container
 written in some other class; anything else, which is a leaf.
 
-Two of those arms exist because of a question the chain must not ask twice:
-
-- **A "container in some other class" arm** after the builtins, because vtjson
-  dispatches a container on its abstract kind and only then demands the value be
-  the literal's own class. `_foreign_kind` answers which builtin it reads as.
+The arm for a container in some other class stands apart because vtjson dispatches
+a container on its abstract kind and only then demands the value be the literal's
+own class. `_foreign_kind` answers which builtin it reads as.
 
 ## The leaf, and the forms that hide inside it
 
@@ -57,13 +60,15 @@ of the three it is.
 vtjson binds one argument to its signature when it compiles the schema and
 refuses the schema with `SchemaError` where that fails -- a callable needing two
 arguments, or none, or one only by keyword -- and `_called` asks the same, in
-the leaf and in the generic arm's fallback alike. vtjson calls every callable
-schema, and valgebra does not call a typing form: it reads `Iterable[int]` or a
-generic alias in metadata as metadata it ignores, which admits every value.
-So `_called` hands valgebra a function of its own that makes vtjson's call.
-vtjson reads a call that raises as a failure, and so does that function: let
-out, the raise stops valgebra's walk, and a stop is refused by a schema and by
-its `complement` alike, where vtjson's `complement` admits the value.
+the leaf and in the generic arm's fallback alike. A plain function answers it
+from its code object (`_takes_one`), and anything else through `inspect`, as
+vtjson asks. vtjson calls every callable schema, and valgebra does not call a
+typing form: it reads `Iterable[int]` or a generic alias in metadata as metadata
+it ignores, which admits every value. So `_called` hands valgebra a function of
+its own that makes vtjson's call. vtjson reads a call that raises as a failure,
+and so does that function: let out, the raise stops valgebra's walk, and a stop
+is refused by a schema and by its `complement` alike, where vtjson's
+`complement` admits the value.
 
 **Anything else is a constant**, as in vtjson, and valgebra holds most of them as
 a literal. It refuses the objects the typing runtime builds to name a type
@@ -317,6 +322,9 @@ The items are held and compared by identity. Two equal items may be two schemas,
 `1` and `True` among them, and an identity remembered without its object is free
 for the object built in its place.
 
+A compiled schema answers with its own build, which no change reaches, and takes no
+place in the table.
+
 A schema holding a caller's own `wrapper` is never kept, since vtjson asks its
 `__compile__` on every call. The table keeps the latest `_KEPT` schemas, so a
 fresh literal written at each call cannot grow it. `compile` is the way to
@@ -343,6 +351,11 @@ uv run python -c "import timeit, vtjson_compat as vg; s={f'f{i}': int for i in r
 The wrapping itself is free when it is not needed: `recursive` collapses to the
 body when the body never reaches back, so a container that does become a
 fixpoint but holds no back edge translates to the node it would have anyway.
+
+A construct named at several places is translated once for each mode, and the
+validator serves each of them. One translated while a fixpoint is still open may
+hold its back edge, so it is translated again at the next place, and so is one that
+asks a caller's own `wrapper`, since vtjson asks it at each.
 
 This is not the labeled recursion the ledger records as unsupported. That is
 `set_label` plus validate-time `subs`, a different feature; a dict that simply

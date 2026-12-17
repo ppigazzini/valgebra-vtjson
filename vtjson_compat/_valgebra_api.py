@@ -12,7 +12,7 @@ vocabulary valgebra reads: a marker of any other class is metadata it ignores,
 whatever attributes it carries, so ``refined`` is where every bound is built.
 """
 
-from typing import Annotated, Any
+from typing import Any
 
 import annotated_types as at
 from valgebra import (
@@ -34,6 +34,7 @@ from valgebra import (
 __all__ = [
     "CompiledValidator",
     "ValidationError",
+    "annotated",
     "anything",
     "complement",
     "cond",
@@ -52,6 +53,26 @@ __all__ = [
 def validator(spec: object) -> CompiledValidator:
     """Compile a schema spec into a validator (the old ``validator`` builder)."""
     return CompiledValidator(spec)
+
+
+class _Annotated:
+    """`Annotated[base, *markers]`, by the two attributes the form is read by.
+
+    `typing` documents both names and valgebra asks for nothing else of the form.
+    Subscripting `Annotated` costs several times the validator read from it, once
+    for every predicate and bound a schema holds.
+    """
+
+    __slots__ = ("__metadata__", "__origin__")
+
+    def __init__(self, base: object, markers: tuple[object, ...]) -> None:
+        self.__origin__ = base
+        self.__metadata__ = markers
+
+
+def annotated(base: object, *markers: object) -> CompiledValidator:
+    """Build a validator for the values of ``base`` every one of ``markers`` admits."""
+    return CompiledValidator(_Annotated(base, markers))
 
 
 # The marker each bound is written as, by the name vtjson's constructs give it.
@@ -74,10 +95,8 @@ def refined(**bounds: Any) -> CompiledValidator:
     arrives already checked by the construct that names it, which is why it is
     typed loosely here and strictly nowhere else.
     """
-    markers = tuple(_BOUNDS[name](value) for name, value in bounds.items())
-    if not markers:
-        return CompiledValidator(object)
-    return CompiledValidator(Annotated[(object, *markers)])
+    markers = [_BOUNDS[name](value) for name, value in bounds.items()]
+    return annotated(object, *markers) if markers else anything
 
 
 def fixed_sequence(*elements: object) -> CompiledValidator:
@@ -88,8 +107,7 @@ def fixed_sequence(*elements: object) -> CompiledValidator:
     sequence is expressed as a homogeneous list pinned to length one.
     """
     if len(elements) == 1:
-        one = Annotated[list[elements[0]], at.Len(1, 1)]  # ty: ignore[invalid-type-form]
-        return CompiledValidator(one)
+        return annotated(list[elements[0]], at.Len(1, 1))  # ty: ignore[invalid-type-form]
     return CompiledValidator(list(elements))
 
 
@@ -102,8 +120,11 @@ def ifthen(
 
     Denotation ``(condition and then) or ((not condition) and otherwise)``:
     valgebra's conditional recipe, ``implies``, under vtjson's name. With the
-    default ``otherwise`` this is "condition implies then".
+    default ``otherwise`` this is "condition implies then", the same set as
+    ``(not condition) or then``, which asks the condition once of every value.
     """
+    if otherwise is anything:
+        return union(complement(condition), then)
     return union(
         intersect(condition, then),
         intersect(complement(condition), otherwise),
@@ -120,7 +141,7 @@ def cond(
     wins; an unmatched value must satisfy ``default``. It is valgebra's
     first-matching-case recipe, under vtjson's name.
     """
-    result = CompiledValidator(default)
+    result = default
     for condition, then in reversed(cases):
         result = ifthen(condition, then, result)
-    return result
+    return CompiledValidator(result)

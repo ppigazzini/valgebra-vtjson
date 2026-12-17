@@ -170,3 +170,64 @@ def test_a_constant_key_is_declared_and_a_schema_key_is_a_clause(
     assert not divergences, f"{label}: " + ", ".join(
         f"{obj!r} vtjson={a} layer={b}" for obj, a, b in divergences
     )
+
+
+# Each dict schema whose keys valgebra's literal cannot all spell, so its clauses run
+# beside the mapping: the clauses alone, beside a field, and beside a field one claims.
+BESIDE: list[tuple[str, Callable[[Any], object]]] = [
+    ("one clause", lambda m: {m.regex("a.*"): int}),
+    ("a clause of no value", lambda m: {m.regex("a.*"): m.nothing()}),
+    ("two clauses", lambda m: {m.regex("a.*"): int, m.regex(".*b"): str}),
+    ("a clause and a type", lambda m: {m.regex("a.*"): int, bytes: str}),
+    ("beside a field", lambda m: {m.regex("a.*"): int, "name": str}),
+    ("beside an optional field", lambda m: {m.regex("a.*"): int, "name?": str}),
+    ("beside a field it claims", lambda m: {m.regex("a.*"): int, "ab": str}),
+    ("beside a required `?`", lambda m: {m.regex("a.*"): int, "ab\\?": str}),
+    ("beside a constant", lambda m: {m.regex("a.*"): int, 1: str}),
+    ("by an order bound", lambda m: {m.ge(5): int}),
+]
+
+_WRITTEN: list[object] = [1, "x", None]
+BESIDE_OBJECTS: list[object] = [
+    {},
+    None,
+    ["a"],
+    *(
+        {key: value}
+        for key in ("a", "ab", "b", "ab?", 1, 7, b"a")
+        for value in _WRITTEN
+    ),
+    *({"name": value, "a": other} for value in _WRITTEN for other in _WRITTEN),
+    *({"ab": value, "a": other} for value in _WRITTEN for other in _WRITTEN),
+    *({1: value, "a": other} for value in _WRITTEN for other in _WRITTEN),
+    {"name": "x", "zz": 1},
+    {"a": 1, "zz": 1},
+]
+
+
+@pytest.mark.parametrize(
+    "wrap",
+    [
+        lambda _m, schema: schema,
+        lambda m, schema: m.lax(schema),
+        lambda m, schema: m.complement(schema),
+        lambda m, schema: m.complement(m.lax(schema)),
+    ],
+    ids=["strict", "lax", "complement", "complement of lax"],
+)
+@pytest.mark.parametrize(("label", "build"), BESIDE, ids=[row[0] for row in BESIDE])
+def test_a_clause_run_beside_the_mapping_decides_as_vtjson_does(
+    label: str,
+    build: Callable[[Any], object],
+    wrap: Callable[[Any, object], object],
+) -> None:
+    """Each object reaches the verdict vtjson gives it, in either mode."""
+    reference, layer = wrap(vt, build(vt)), wrap(vg, build(vg))
+    divergences = [
+        (obj, a, b)
+        for obj in BESIDE_OBJECTS
+        if (a := _decide(vt, reference, obj)) != (b := _decide(vg, layer, obj))
+    ]
+    assert not divergences, f"{label}: " + ", ".join(
+        f"{obj!r} vtjson={a} layer={b}" for obj, a, b in divergences
+    )

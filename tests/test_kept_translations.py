@@ -9,6 +9,7 @@ translated twice.
 
 from __future__ import annotations
 
+import contextlib
 import sys
 import threading
 import typing
@@ -109,7 +110,14 @@ def _alias(_module: Any, fields: object) -> object:
 _PLACES: list[Any] = [
     pytest.param(lambda _m, d: d, lambda v: v, id="on its own"),
     pytest.param(lambda _m, d: Annotated[object, d], lambda v: v, id="metadata"),
-    pytest.param(lambda _m, d: Annotated[d, dict], lambda v: v, id="a base"),
+    pytest.param(
+        lambda _m, d: Annotated[d, dict],
+        lambda v: v,
+        id="a base",
+        marks=pytest.mark.skipif(
+            sys.version_info < (3, 12), reason="3.11 writes no dict as a base"
+        ),
+    ),
     pytest.param(
         lambda _m, d: list[Annotated[object, d]], lambda v: [v], id="a list's argument"
     ),
@@ -226,8 +234,63 @@ def test_a_compiled_schema_is_the_schema_that_was_compiled(
 
 def test_a_translation_outside_a_call_holds_no_schema() -> None:
     """A construct asked by itself leaves nothing of its schema in the thread."""
-    assert vg.union({"a": int}, None).is_valid({"a": 1})
-    assert translation._recursion().read is None  # noqa: SLF001
+    inner = vg.union({"a": int}, None)
+    assert vg.union(inner, str).is_valid({"a": 1})
+    state = translation._RECURSION.state  # noqa: SLF001
+    assert state.read is None
+    assert not state.built
+
+
+# Each row: a schema, a change that moves what it denotes while leaving its size, its
+# names or its values as they were, and the values asked before and after.
+_NARROW_CHANGES: list[Any] = [
+    pytest.param([int], lambda s: s.append(str), [[1], [1, "x"]], id="an item added"),
+    pytest.param([int, str], lambda s: s.pop(), [[1, "x"], [1]], id="an item removed"),
+    pytest.param(
+        {"a": int}, lambda s: s.update(b=s.pop("a")), [{"a": 1}, {"b": 1}], id="a name"
+    ),
+    pytest.param(
+        {1: int}, lambda s: s.update({2: s.pop(1)}), [{1: 1}, {2: 1}], id="a key"
+    ),
+    pytest.param(
+        {"a": 1}, lambda s: s.update(a=True), [{"a": 1}, {"a": True}], id="an equal"
+    ),
+    pytest.param(
+        {1: int},
+        lambda s: s.update({True: s.pop(1)}),
+        [{1: 1}, {True: 1}],
+        id="an equal key",
+    ),
+]
+
+
+@pytest.mark.parametrize(("schema", "change", "objects"), _NARROW_CHANGES)
+def test_a_kept_translation_decides_as_a_fresh_one(
+    schema: Any, change: Callable[[Any], None], objects: list[object]
+) -> None:
+    """Whatever the change leaves as it was, the next call reads the schema anew."""
+
+    def both() -> tuple[list[bool], list[bool]]:
+        fresh = vg.compile(schema)
+        return (
+            [_accepts(vg, schema, obj) for obj in objects],
+            [fresh.is_valid(obj) for obj in objects],
+        )
+
+    kept, fresh = both()
+    assert kept == fresh == [True, False]
+    change(schema)
+    kept, fresh = both()
+    assert kept == fresh == [False, True]
+
+
+def test_a_compiled_schema_takes_no_place_in_the_table() -> None:
+    """Its own build answers, so a program of compiled schemas evicts no other."""
+    compiled = vg.compile({"a": int})
+    translation._TRANSLATED.clear()  # noqa: SLF001
+    vg.validate(compiled, {"a": 1})
+    vg.validate(compiled, {"a": 1, "b": 2}, strict=False)
+    assert not translation._TRANSLATED  # noqa: SLF001
 
 
 def _schema(built: object) -> object:
@@ -284,6 +347,77 @@ def test_a_schema_nothing_changed_is_translated_once(
     assert len(calls) == first
 
 
+def _builds(
+    monkeypatch: pytest.MonkeyPatch, schema: object, *, strict: bool = True
+) -> int:
+    """Count how often one call translates a schema that is no builtin."""
+    calls = []
+    original = translation._translate_other  # noqa: SLF001
+
+    def counted(schema: object, **how: Any) -> object:
+        calls.append(schema)
+        return original(schema, **how)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(translation, "_translate_other", counted)
+        with contextlib.suppress(vg.ValidationError):
+            vg.validate(schema, None, strict=strict)
+    return len(calls)
+
+
+def test_a_construct_named_in_many_places_is_built_once_a_mode(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A union named at ten fields is one translation, and one more under `lax`."""
+    shared = vg.union({"a": int}, str)
+    record = {f"k{index}": shared for index in range(10)}
+    assert _builds(monkeypatch, record) == 1
+    both = {"strict": record, "lax": vg.lax(record)}
+    assert _builds(monkeypatch, both) == len(["shared", "lax", "shared under lax"])
+
+
+@pytest.mark.parametrize("library", [vt, vg], ids=["vtjson", "layer"])
+def test_a_shared_construct_holds_each_mode_apart(library: Any) -> None:
+    """One construct under `lax` and beside it reads its record by each mode."""
+    shared = library.union({"a": int}, str)
+    schema = {"strict": shared, "lax": library.lax(shared)}
+    wide = {"a": 1, "b": 2}
+    assert _accepts(library, schema, {"strict": {"a": 1}, "lax": wide})
+    assert not _accepts(library, schema, {"strict": wide, "lax": {"a": 1}})
+
+
+def _by_construct(_node: object, shared: object) -> object:
+    return shared
+
+
+def _by_record(node: object, _shared: object) -> object:
+    return node
+
+
+# vtjson loses the back edge of a cycle entered at two of its containers, which the
+# ledger records, so the layer alone is asked of one entered by the record as well.
+@pytest.mark.parametrize(
+    ("library", "root"),
+    [(vt, _by_construct), (vg, _by_construct), (vg, _by_record)],
+    ids=["vtjson by the construct", "layer by the construct", "layer by the record"],
+)
+def test_a_construct_shared_inside_a_cycle_reads_the_cycle(
+    library: Any, root: Callable[[object, object], object]
+) -> None:
+    """A construct holding a back edge denotes the fixpoint at each place."""
+    node: dict[str, object] = {"value": int}
+    shared = library.union(node, None)
+    node["left?"] = shared
+    node["right?"] = shared
+    schema = {"root": root(node, shared), "spare": shared}
+    leaf = {"value": 1, "left": None}
+    good = {"value": 1, "left": leaf, "right": leaf}
+    bad = {"value": 1, "left": leaf, "right": {"value": "x"}}
+    assert _accepts(library, schema, {"root": good, "spare": good})
+    assert not _accepts(library, schema, {"root": bad, "spare": good})
+    assert not _accepts(library, schema, {"root": good, "spare": bad})
+
+
 def _alternating(library: Any) -> object:
     """Return a caller's wrapper reading another schema at each `__compile__`."""
 
@@ -296,6 +430,15 @@ def _alternating(library: Any) -> object:
             return library.compile(int if self.calls % 2 else str)
 
     return Alternating()
+
+
+@pytest.mark.parametrize("library", [vt, vg], ids=["vtjson", "layer"])
+def test_a_callers_wrapper_is_compiled_at_each_place(library: Any) -> None:
+    """One wrapper named twice answers twice, alone and inside a construct."""
+    schema = _alternating(library)
+    assert _accepts(library, [schema, schema], [1, "x"])
+    shared = library.union(_alternating(library), None)
+    assert _accepts(library, [shared, shared], [1, "x"])
 
 
 @pytest.mark.parametrize("library", [vt, vg], ids=["vtjson", "layer"])

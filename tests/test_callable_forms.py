@@ -140,6 +140,31 @@ def _keywords(**values: object) -> bool:
     return bool(values)
 
 
+def _then_keyword_defaulted(value: object, *, other: object = 1) -> bool:
+    return value == other
+
+
+def _all_defaulted(value: object = 1, other: object = 1) -> bool:
+    return value == other
+
+
+def _two_then_default(value: object, other: object, third: object = 1) -> bool:
+    return value == other == third
+
+
+def _one_then_variadic(value: object, *others: object) -> bool:
+    return value == 1 and not others
+
+
+def _positional_only(value: object, /) -> bool:
+    return value == 1
+
+
+@functools.wraps(_two)
+def _signed_as_two(value: object) -> bool:
+    return value == 1
+
+
 _Alias = typing_extensions.TypeAliasType("_Alias", int)
 
 
@@ -159,6 +184,12 @@ SIGNATURES: list[tuple[str, object]] = [
     ("a default after it", _defaulted),
     ("variadic positional", _variadic),
     ("variadic keyword", _keywords),
+    ("a defaulted keyword after it", _then_keyword_defaulted),
+    ("every parameter defaulted", _all_defaulted),
+    ("two required and a default", _two_then_default),
+    ("variadic after it", _one_then_variadic),
+    ("positional-only", _positional_only),
+    ("the signature of a function of two", _signed_as_two),
     ("__call__ taking none", _CalledBare()),
     ("a partial binding every argument", functools.partial(_two, 1, 1)),
     ("a partial leaving one", functools.partial(_two, 1)),
