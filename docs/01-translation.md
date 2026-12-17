@@ -218,6 +218,11 @@ callable, and a container, bytes among them since only text is exempt from being
 a sequence. `_is_key_schema` asks that. So `{int | None: str}` says nothing about
 a mapping with no such key, where `{1: str}` says the mapping has a `1`.
 
+A constant is looked up in the mapping, so `{1.5: int}` names the key `1.5` and no
+float near it. A float inside a key schema, `Annotated[object, 1.5]` or a `NewType`
+of `1.5`, is compared, and carries the tolerance a float value does. `_constant` and
+`_translate` are those two readings.
+
 Each clause stands alone. Two keys may build one validator, `{int: str, union(int):
 bytes}`, and a key either of them admits belongs, so the clauses are joined rather
 than the later replacing the earlier.
@@ -283,6 +288,10 @@ vtjson reads every key of a dict schema, and every name `fields` takes, through
 is dropped, and a `\?` ending a string longer than two characters is a literal
 `?` ending a required one. `optional_key(key, _optional)` says the same for a
 key of any type, its text taken as written. `_read_key` is that reading.
+
+A string key is its text, whatever its class: a member of an enumeration of strings
+names the key its value spells, and `str` of it, which gives the member's own name, is
+not asked.
 
 Then the key itself is read. A constant is a key the mapping carries unless it
 is optional, and anything else is a clause over the keys it matches, which no

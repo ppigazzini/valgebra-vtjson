@@ -11,7 +11,7 @@ built, so these rows exercise a translation-time question, not a per-value one.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Annotated, Any, NewType
 
 import pytest
 import vtjson as vt
@@ -169,6 +169,38 @@ def test_a_constant_key_is_declared_and_a_schema_key_is_a_clause(
     ]
     assert not divergences, f"{label}: " + ", ".join(
         f"{obj!r} vtjson={a} layer={b}" for obj, a, b in divergences
+    )
+
+
+# A float that is the key is looked up, and one a key schema holds is a tolerance.
+NEAR = 1.5 + 1e-10
+FLOAT_KEYS: list[tuple[str, Callable[[Any], object]]] = [
+    ("the key", lambda _m: 1.5),
+    ("optional_key", lambda m: m.optional_key(1.5)),
+    ("metadata", lambda _m: Annotated[object, 1.5]),
+    ("a NewType", lambda _m: NewType("_N", 1.5)),  # ty: ignore[invalid-newtype]
+    ("a typing union", lambda _m: Annotated[object, 1.5] | None),
+    ("a tuple", lambda _m: (1.5,)),
+    ("union", lambda m: m.union(1.5, "x")),
+    ("close_to", lambda m: m.close_to(1.5)),
+]
+
+
+@pytest.mark.parametrize(
+    ("label", "build"), FLOAT_KEYS, ids=[row[0] for row in FLOAT_KEYS]
+)
+def test_a_float_is_exact_as_a_key_and_near_inside_one(
+    label: str, build: Callable[[Any], object]
+) -> None:
+    """Each key reaches the verdict vtjson gives it."""
+    divergences = [
+        (key, a, b)
+        for key in (1.5, NEAR, 2.5, (1.5,), (NEAR,), "x", None)
+        if (a := _decide(vt, {build(vt): int}, {key: 1}))
+        != (b := _decide(vg, {build(vg): int}, {key: 1}))
+    ]
+    assert not divergences, f"{label}: " + ", ".join(
+        f"{key!r} vtjson={a} layer={b}" for key, a, b in divergences
     )
 
 

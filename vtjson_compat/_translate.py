@@ -802,10 +802,10 @@ class _Recursion:
         self.depth = 0
         self.path: set[int] = set()
         self.targets: frozenset[int] = frozenset()
-        self.edges: dict[tuple[int, bool, bool], CompiledValidator] = {}
+        self.edges: dict[tuple[int, bool], CompiledValidator] = {}
         self.read = read
         self.asked = 0
-        self.built: dict[tuple[int, bool, bool], tuple[object, CompiledValidator]] = {}
+        self.built: dict[tuple[int, bool], tuple[object, CompiledValidator]] = {}
         self.held = held
 
 
@@ -854,7 +854,6 @@ def _translate_container(
     schema: object,
     container: Callable[..., CompiledValidator],
     *,
-    exact: bool,
     open_records: bool,
 ) -> CompiledValidator:
     """Translate a container, as a fixpoint when it contains itself.
@@ -870,15 +869,11 @@ def _translate_container(
     if state.read is not None:
         state.read[id(schema)] = schema
     if state.depth:
-        return _descend(
-            state, schema, container, exact=exact, open_records=open_records
-        )
+        return _descend(state, schema, container, open_records=open_records)
     try:
         while True:
             try:
-                return _descend(
-                    state, schema, container, exact=exact, open_records=open_records
-                )
+                return _descend(state, schema, container, open_records=open_records)
             # The retry is the mechanism, not a loop with a cost: an acyclic
             # schema never raises, and a cyclic one raises once per cycle.
             except _CycleError as cycle:
@@ -899,15 +894,12 @@ def _descend(
     schema: object,
     container: Callable[..., CompiledValidator],
     *,
-    exact: bool,
     open_records: bool,
 ) -> CompiledValidator:
     """Translate one container, standing in a back edge for a known cycle."""
     key = id(schema)
     if key in state.targets:
-        return _fixpoint(
-            state, schema, container, exact=exact, open_records=open_records
-        )
+        return _fixpoint(state, schema, container, open_records=open_records)
     if key in state.path:
         raise _CycleError(key)
     state.path.add(key)
@@ -924,7 +916,6 @@ def _fixpoint(
     schema: object,
     container: Callable[..., CompiledValidator],
     *,
-    exact: bool,
     open_records: bool,
 ) -> CompiledValidator:
     """Translate a container known to hold itself, or give the edge standing for it.
@@ -933,7 +924,7 @@ def _fixpoint(
     only through infinite nesting has no finite member and admits nothing.
     """
     key = id(schema)
-    edge = (key, open_records, exact)
+    edge = (key, open_records)
     standing = state.edges.get(edge)
     if standing is not None:
         return standing
@@ -1127,14 +1118,8 @@ def _translated_for_a_call(schema: object, *, open_records: bool) -> CompiledVal
     return built
 
 
-def _translate(
-    schema: object, *, exact: bool = False, open_records: bool = False
-) -> CompiledValidator:
+def _translate(schema: object, *, open_records: bool = False) -> CompiledValidator:
     """Translate a vtjson-style schema spec into a valgebra validator.
-
-    With ``exact``, a float constant is matched by equality rather than by
-    tolerance. Dict keys are looked up, not compared, so vtjson matches a float
-    key exactly even though it matches a float *value* approximately.
 
     With ``open_records``, every dict in the subtree admits a key no clause of
     its own claims — vtjson's lax mode. A validator already built is returned
@@ -1156,39 +1141,33 @@ def _translate(
     if kind in _CONSTANTS:
         return _validator(schema)
     if kind in _BUILTIN:
-        return _translate_container(
-            schema, _BUILTIN[kind], exact=exact, open_records=open_records
-        )
+        return _translate_container(schema, _BUILTIN[kind], open_records=open_records)
     state = _RECURSION.state
-    key = (id(schema), exact, open_records)
+    key = (id(schema), open_records)
     known = state.built.get(key)
     if known is not None:
         return known[1]
     asked = state.asked
-    built = _translate_other(schema, exact=exact, open_records=open_records)
+    built = _translate_other(schema, open_records=open_records)
     if state.read is not None and not state.targets and asked == state.asked:
         state.built[key] = (schema, built)
     return built
 
 
-def _translate_other(
-    schema: object, *, exact: bool, open_records: bool
-) -> CompiledValidator:
+def _translate_other(schema: object, *, open_records: bool) -> CompiledValidator:
     """Translate a schema that is not a plain builtin, in the order vtjson asks."""
     itself = _deciding_itself(schema, open_records=open_records)
     if itself is not None:
         return itself
-    named = _named_outright(schema, exact=exact, open_records=open_records)
+    named = _named_outright(schema, open_records=open_records)
     if named is not None:
         return named
     if isinstance(schema, type):
         return _translate_type(schema, open_records=open_records)
     container = _container_translator(schema)
     if container is not None:
-        return _translate_container(
-            schema, container, exact=exact, open_records=open_records
-        )
-    return _translate_leaf(schema, exact=exact, open_records=open_records)
+        return _translate_container(schema, container, open_records=open_records)
+    return _translate_leaf(schema, open_records=open_records)
 
 
 def _arm(schema: object, *, open_records: bool) -> object:
@@ -1202,9 +1181,7 @@ def _arm(schema: object, *, open_records: bool) -> object:
     return _translate(schema, open_records=open_records)
 
 
-def _named_outright(
-    schema: object, *, exact: bool, open_records: bool
-) -> CompiledValidator | None:
+def _named_outright(schema: object, *, open_records: bool) -> CompiledValidator | None:
     """Translate a schema vtjson recognizes by what it is, or return `None`.
 
     vtjson asks these before what kind of thing a schema is. A `NewType` --
@@ -1226,13 +1203,11 @@ def _named_outright(
         return None
 
     def named(schema: object, *, open_records: bool) -> CompiledValidator:
-        return _translate(
-            getattr(schema, attribute), exact=exact, open_records=open_records
-        )
+        return _translate(getattr(schema, attribute), open_records=open_records)
 
     # A `type` statement may name itself, and is then a recursive schema, as a
     # container that holds itself is: the name is the back edge.
-    return _translate_container(schema, named, exact=exact, open_records=open_records)
+    return _translate_container(schema, named, open_records=open_records)
 
 
 # vtjson recognizes `typing`'s alias class alone, which exists from 3.12.
@@ -1255,9 +1230,7 @@ def _foreign_kind(schema: object) -> type | None:
     return None
 
 
-def _translate_leaf(
-    schema: object, *, exact: bool, open_records: bool
-) -> CompiledValidator:
+def _translate_leaf(schema: object, *, open_records: bool) -> CompiledValidator:
     """Translate a leaf schema.
 
     A typing form, a predicate, or a constant — anything that is not a container.
@@ -1274,15 +1247,11 @@ def _translate_leaf(
         # those four kinds constrain nothing.
         base = _translate(
             schema.__origin__,  # ty: ignore[missing-attribute]
-            exact=exact,
             open_records=open_records,
         )
         return _intersect(
             base,
-            *(
-                _translate(item, exact=exact, open_records=open_records)
-                for item in metadata
-            ),
+            *(_translate(item, open_records=open_records) for item in metadata),
         )
     origin = get_origin(schema)
     if origin is not None:
@@ -1290,12 +1259,10 @@ def _translate_leaf(
         # is a schema valgebra reads directly. Several are also callable, and
         # calling one builds a container from the value rather than judging it:
         # `list[int]("a")` is `["a"]`, which a predicate reads as a pass.
-        return _translated_generic(
-            schema, origin, exact=exact, open_records=open_records
-        )
+        return _translated_generic(schema, origin, open_records=open_records)
     if callable(schema):
         return _translate_callable(schema)
-    if isinstance(schema, float) and not exact:
+    if isinstance(schema, float):
         return _near(schema)
     # Anything else is an exact-value constant matched by equality.
     return _constant(schema)
@@ -1318,7 +1285,7 @@ _PARAMETERIZED = (list, set, frozenset, tuple, dict, Union, UnionType)
 
 
 def _translated_generic(
-    schema: object, origin: object, *, exact: bool, open_records: bool
+    schema: object, origin: object, *, open_records: bool
 ) -> CompiledValidator:
     """Translate a subscripted generic by the kind its origin names.
 
@@ -1335,9 +1302,7 @@ def _translated_generic(
         kind = _COUNTED.get(origin)
         if kind is not None:
             _arguments(schema, kind)
-        return _validator(
-            _translated_alias(schema, origin, exact=exact, open_records=open_records)
-        )
+        return _validator(_translated_alias(schema, origin, open_records=open_records))
     if isinstance(origin, type):
         if issubclass(origin, Mapping):
             return _foreign_generic(schema, origin, dict, open_records=open_records)
@@ -1432,9 +1397,7 @@ _MAPPING_ARGUMENTS = 2
 _COUNTED = {dict: dict, list: list, set: list, frozenset: list}
 
 
-def _translated_alias(
-    schema: object, origin: object, *, exact: bool, open_records: bool
-) -> object:
+def _translated_alias(schema: object, origin: object, *, open_records: bool) -> object:
     """Rebuild a subscripted generic with each argument translated.
 
     Handing the form to valgebra whole would read its arguments by valgebra's own
@@ -1445,9 +1408,7 @@ def _translated_alias(
     if origin not in _PARAMETERIZED:
         return schema
     arguments = tuple(
-        item
-        if item is Ellipsis
-        else _translate(item, exact=exact, open_records=open_records)
+        item if item is Ellipsis else _translate(item, open_records=open_records)
         for item in get_args(schema)
     )
     if origin in (Union, UnionType):
@@ -1654,10 +1615,13 @@ def _translate_clauses(
     # plus one or more key-pattern catch-all clauses -- so records, single
     # mappings, multi-clause maps, and a record mixed with a catch-all all
     # translate uniformly.
+    #
+    # vtjson looks a constant up in the mapping, so a float written as a key is that
+    # float, where one written as a value, or inside a key schema, is a tolerance.
     entries = _entries(schema)
     catch_alls = {
         index: (
-            _translate(entry.key, exact=True),
+            _translate(entry.key) if entry.is_schema else _constant(entry.key),
             _translate(entry.value, open_records=open_records),
         )
         for index, entry in enumerate(entries)
@@ -1676,7 +1640,10 @@ def _translate_clauses(
         # vtjson admits a key when *any* clause claiming it admits the value, so
         # a field its own catch-alls also claim has more than one way to pass.
         # Which catch-alls claim a literal key is settled here, not per value.
-        name = str(entry.key)
+        #
+        # The text of the key is what a mapping is asked for, whatever `str` gives:
+        # a member of an enumeration of strings gives its own name.
+        name = str.__str__(entry.key)
         field = _translate(entry.value, open_records=open_records)
         alternatives = [
             clause for pattern, clause in catch_alls.values() if pattern.is_valid(name)

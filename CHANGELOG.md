@@ -412,6 +412,14 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- A member of an enumeration of strings is a dict key by its text, as vtjson reads
+  it. `{Color.RED: int}`, where `Color(str, Enum)` holds `RED = "red"`, asked a
+  mapping for the key `Color.RED` and refused `{"red": 1}`.
+
+- A float inside a key schema is compared as a float value is, as vtjson compares
+  it. `{Annotated[object, 1.5]: int}` and a `NewType` or an alias of `1.5` as a key
+  refused a key a rounding away. A float that is itself the key stays exact.
+
 - `validate` and `safe_cast` read a schema changed between two calls wherever it
   holds the container that changed. One in `Annotated` metadata, a generic's
   argument, a `NewType`, an alias or the hint of a structural class was not read

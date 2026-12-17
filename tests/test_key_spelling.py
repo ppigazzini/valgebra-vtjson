@@ -17,6 +17,7 @@ allows, and the rows count that as agreement.
 
 from __future__ import annotations
 
+import enum
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
@@ -47,6 +48,19 @@ def _agree(reference: str, layer: str) -> bool:
     return reference == layer or (reference == "raise" and layer == "reject")
 
 
+class _Spelled(str, enum.Enum):  # noqa: UP042  (its `str` gives the member, not the text)
+    """Strings whose `str` gives the member's name in place of their text."""
+
+    PLAIN = "a"
+    OPTIONAL = "a?"
+
+
+class _Text(str):
+    """A string in a class of a caller's own."""
+
+    __slots__ = ()
+
+
 # Each spelling of a key, built in a library ``m``.
 KEYS: list[tuple[str, Callable[[Any], object]]] = [
     ("a", lambda _m: "a"),
@@ -57,7 +71,12 @@ KEYS: list[tuple[str, Callable[[Any], object]]] = [
     ("a\\", lambda _m: "a\\"),
     ("?", lambda _m: "?"),
     ("\\?", lambda _m: "\\?"),
+    ("an enumeration's 'a'", lambda _m: _Spelled.PLAIN),
+    ("an enumeration's 'a?'", lambda _m: _Spelled.OPTIONAL),
+    ("a subclass's 'a'", lambda _m: _Text("a")),
+    ("a subclass's 'a?'", lambda _m: _Text("a?")),
     ("optional_key('a')", lambda m: m.optional_key("a")),
+    ("optional_key of an enumeration's", lambda m: m.optional_key(_Spelled.PLAIN)),
     ("required optional_key('a')", lambda m: m.optional_key("a", _optional=False)),
     ("optional_key('a?')", lambda m: m.optional_key("a?")),
     ("required optional_key('a?')", lambda m: m.optional_key("a?", _optional=False)),
