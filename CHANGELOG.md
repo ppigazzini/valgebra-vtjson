@@ -56,7 +56,7 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   from 3.11 to 3.15 and the free-threaded 3.14t and 3.15t run the differential
   suite, and every test reaches the outcome it reached under the 3.10 floor.
 
-- valgebra 0.0.40 or later, with no upper bound: a ceiling cannot be lifted
+- valgebra 0.0.41 or later, with no upper bound: a ceiling cannot be lifted
   from a published version, so a valgebra release installs beside the layer the
   day it is published, as valgebra names a companion's floor. 0.0.33 and 0.0.34
   add answers to relations, which the layer asks none of. 0.0.35 holds an
@@ -71,9 +71,9 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   pattern, an answer to a relation, which the layer asks none of. 0.0.40 answers
   as 0.0.39 does at fewer instructions, adds no node and no name, and refuses
   under `is_valid` a list of a `Literal` union past the walk's depth bound, which
-  `validate` refused already. On 0.0.40 as PyPI serves it, 24,852 tests reach
-  the outcome they reached on 0.0.39 and 6 skip on 3.15 against the pinned
-  oracle.
+  `validate` refused already. 0.0.41 answers more relations, which the layer asks
+  none of. On 0.0.41 as PyPI serves it, 24,852 tests reach the outcome they
+  reached on 0.0.40 and 6 skip on 3.15 against the pinned oracle.
 
     `docs/06-performance.md` is measured on it on CPython 3.15.2 against vtjson
     2.3.0's compile-once path: the layer checks a passing value 14.7x (a bounded
