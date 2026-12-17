@@ -399,6 +399,19 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- `validate` and `safe_cast` read a schema changed between two calls wherever it
+  holds the container that changed. One in `Annotated` metadata, a generic's
+  argument, a `NewType`, an alias or the hint of a structural class was not read
+  again, and neither was a tuple or a compiled schema replaced by another at the
+  same address, so a value was judged by the schema as it had been.
+
+- `isinstance` against a `make_type` class reads its schema at each call, as
+  vtjson does, where it kept the schema first asked.
+
+- A schema changed after `compile` is the schema that was compiled in both modes,
+  inside another schema as well as alone. `validate(compiled, obj, strict=False)`
+  read it as it stood at that call.
+
 - `size` asks an end written in a subclass of `int` its own comparison, as `gt` and
   the other bounds do, and a `True` bound is asked as vtjson asks it. `size(0,
   _HalfReversed(2))` admitted every sized value where vtjson refuses a shorter one.

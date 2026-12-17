@@ -221,7 +221,10 @@ than the later replacing the earlier.
 
 `compile` leaves the mode open, since vtjson takes `strict` when a compiled schema
 validates. `_Compiled` builds each mode once, when it is first asked for, and
-`is_valid` reads the strict build without going through `__getattr__`.
+`is_valid` reads the strict build without going through `__getattr__`. vtjson
+reads the schema when it compiles it, so the first build copies each container it
+reads and the second reads the copies: a schema changed after `compile` is the
+schema that was compiled, whichever mode asks.
 
 vtjson threads strictness as a call-time flag, so it reaches every record the
 schema names wherever that record is written. This layer settles it while
@@ -297,15 +300,24 @@ subscripting `Union`. Both facts are interpreter-shaped; see
 
 ## A schema translated for a call is kept
 
-`validate` and `safe_cast` translate the schema they are handed, and vtjson
-compiles its schema on every call, so a schema a caller changes in place between
-two calls is read as it stands at each. `_translated_for_a_call` keeps a
+vtjson compiles the schema on every call of `validate` and `safe_cast`, and on
+every `isinstance` of a `make_type` class, so a schema a caller changes in place
+between two calls is read as it stands at each. `_translated_for_a_call` keeps a
 translation for the schema it was made from, by the schema's identity and its
-strictness, the schema held so the identity stays its own, and serves it while
-every part a caller may change in place holds what it held: each mapping, list
-and set the schema reaches, read through a construct waiting for its mode to
-what it was handed. A part that changed translates the schema again. A schema
-holding a caller's own `wrapper` is never kept, since vtjson asks its
+strictness, and serves it while every container the translation read holds the
+very items it held. A container whose items changed translates the schema again.
+
+The translation itself records what it reads, in `_Recursion.read`, so a container
+is watched wherever a schema can hold one: in `Annotated` metadata, a generic's
+argument, a `NewType`, an alias, the hint of a structural class. A scan of the
+schema beside the translation would have to know each of those places, and would
+serve a stale translation at the one it missed.
+
+The items are held and compared by identity. Two equal items may be two schemas,
+`1` and `True` among them, and an identity remembered without its object is free
+for the object built in its place.
+
+A schema holding a caller's own `wrapper` is never kept, since vtjson asks its
 `__compile__` on every call. The table keeps the latest `_KEPT` schemas, so a
 fresh literal written at each call cannot grow it. `compile` is the way to
 translate once whatever changes after, as vtjson's compiled schema is.

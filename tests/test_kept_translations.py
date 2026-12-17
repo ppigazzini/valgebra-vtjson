@@ -9,8 +9,12 @@ translated twice.
 
 from __future__ import annotations
 
+import sys
 import threading
-from typing import TYPE_CHECKING, Any
+import typing
+from collections import UserDict
+from collections.abc import Sequence
+from typing import TYPE_CHECKING, Annotated, Any, NewType, Protocol, TypedDict
 
 import pytest
 import vtjson as vt
@@ -78,6 +82,152 @@ _CHANGES: list[tuple[str, Callable[[Any], object], object, Callable[[Any], None]
         lambda held: held["fields"].__setitem__("a", str),
     ),
 ]
+
+
+class _Holder:
+    """An object whose attribute a structural schema reads."""
+
+    def __init__(self, k: object) -> None:
+        self.k = k
+
+
+def _hinted(base: Any, fields: object) -> type:
+    """Return a structural class whose one hint holds ``fields`` in its metadata."""
+    hints = {"k": Annotated[object, fields]}
+    if base is TypedDict:
+        return TypedDict("_Hinted", hints)
+    return type("_Hinted", (base,), {"__annotations__": hints})
+
+
+def _alias(_module: Any, fields: object) -> object:
+    """Return the name a `type` statement gives ``fields``."""
+    made: Any = typing.TypeAliasType
+    return made("_Alias", fields)
+
+
+# Each row: a place a schema holds a container, and the value that reaches it.
+_PLACES: list[Any] = [
+    pytest.param(lambda _m, d: d, lambda v: v, id="on its own"),
+    pytest.param(lambda _m, d: Annotated[object, d], lambda v: v, id="metadata"),
+    pytest.param(lambda _m, d: Annotated[d, dict], lambda v: v, id="a base"),
+    pytest.param(
+        lambda _m, d: list[Annotated[object, d]], lambda v: [v], id="a list's argument"
+    ),
+    pytest.param(
+        lambda _m, d: dict[str, Annotated[object, d]],
+        lambda v: {"k": v},
+        id="a dict's argument",
+    ),
+    pytest.param(
+        lambda _m, d: Annotated[object, d] | None, lambda v: v, id="a union's argument"
+    ),
+    pytest.param(
+        lambda _m, d: Sequence[Annotated[object, d]],
+        lambda v: [v],
+        id="a foreign generic's argument",
+    ),
+    pytest.param(lambda _m, d: NewType("_N", d), lambda v: v, id="a NewType"),  # ty: ignore[invalid-newtype]
+    pytest.param(
+        _alias,
+        lambda v: v,
+        id="an alias",
+        marks=pytest.mark.skipif(
+            sys.version_info < (3, 12), reason="the alias class is 3.12"
+        ),
+    ),
+    pytest.param(
+        lambda _m, d: _hinted(TypedDict, d), lambda v: {"k": v}, id="a TypedDict's hint"
+    ),
+    pytest.param(lambda _m, d: _hinted(Protocol, d), _Holder, id="a Protocol's hint"),
+    pytest.param(lambda m, d: m.protocol(_hinted(Protocol, d)), _Holder, id="protocol"),
+    pytest.param(lambda m, d: m.fields({"k": d}), _Holder, id="fields"),
+    pytest.param(lambda m, d: m.cond((dict, d)), lambda v: v, id="cond"),
+    pytest.param(lambda m, d: m.filter(dict, d), lambda v: v, id="filter"),
+    pytest.param(lambda m, d: m.union(d, None), lambda v: v, id="union"),
+    pytest.param(
+        lambda _m, d: UserDict(k=d), lambda v: UserDict(k=v), id="a foreign mapping"
+    ),
+    pytest.param(lambda _m, d: (d,), lambda v: (v,), id="a tuple"),
+]
+
+
+def _by_isinstance(library: Any, schema: object) -> Callable[[object], bool]:
+    """Return the question a type made once over ``schema`` answers at each call."""
+    made = library.make_type(schema)
+    return lambda obj: isinstance(obj, made)
+
+
+@pytest.mark.parametrize(("place", "lift"), _PLACES)
+def test_a_container_is_read_again_wherever_the_schema_holds_it(
+    place: Callable[[Any, object], object], lift: Callable[[object], object]
+) -> None:
+    """A change in place reaches the next call, as vtjson compiles at each."""
+    verdicts = {}
+    for library in (vt, vg):
+        fields: dict[str, object] = {"a": int}
+        schema = place(library, fields)
+        asked = _by_isinstance(library, schema)
+        obj = lift({"a": 1})
+        before = (_accepts(library, schema, obj), asked(obj))
+        fields["a"] = str
+        verdicts[library] = (before, (_accepts(library, schema, obj), asked(obj)))
+    assert verdicts[vt] == ((True, True), (False, False))
+    assert verdicts[vg] == verdicts[vt]
+
+
+@pytest.mark.parametrize(
+    "spell",
+    [lambda _m, kind: (kind,), lambda m, kind: m.compile(kind)],
+    ids=["a tuple", "a compiled schema"],
+)
+def test_a_part_replaced_by_one_at_its_address_is_read_again(
+    spell: Callable[[Any, object], object],
+) -> None:
+    """A part freed and one built in its place may share an identity."""
+    for _ in range(50):
+        schema = {"a": spell(vg, int)}
+        obj = {"a": (1,) if isinstance(schema["a"], tuple) else 1}
+        assert _accepts(vg, schema, obj)
+        del schema["a"]
+        schema["a"] = spell(vg, str)
+        assert not _accepts(vg, schema, obj)
+
+
+@pytest.mark.parametrize("strict", [True, False])
+@pytest.mark.parametrize("nested", [False, True], ids=["alone", "in a record"])
+def test_a_compiled_schema_is_the_schema_that_was_compiled(
+    nested: bool,  # noqa: FBT001
+    strict: bool,  # noqa: FBT001
+) -> None:
+    """A change after `compile` reaches neither mode, whichever is built first."""
+    verdicts = []
+    for library in (vt, vg):
+        inner: dict[str, object] = {"b": int}
+        fields = {"a": int, "in": inner, "all": [int, ...]}
+        compiled = library.compile(fields)
+        inner["b"] = str
+        fields["a"] = str
+        fields["all"][0] = str  # ty: ignore[invalid-assignment]
+        member: object = {"a": 1, "in": {"b": 2}, "all": [3]}
+        wider: object = {"a": 1, "in": {"b": 2, "c": 3}, "all": [3]}
+        schema: object = {"k": compiled} if nested else compiled
+        row = []
+        for obj in (member, wider):
+            value = {"k": obj} if nested else obj
+            try:
+                library.validate(schema, value, strict=strict)
+            except (vt.ValidationError, vg.ValidationError):
+                row.append(False)
+            else:
+                row.append(True)
+        verdicts.append(row)
+    assert verdicts == [[True, not strict]] * 2
+
+
+def test_a_translation_outside_a_call_holds_no_schema() -> None:
+    """A construct asked by itself leaves nothing of its schema in the thread."""
+    assert vg.union({"a": int}, None).is_valid({"a": 1})
+    assert translation._recursion().read is None  # noqa: SLF001
 
 
 def _schema(built: object) -> object:

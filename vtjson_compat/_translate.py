@@ -6,15 +6,25 @@ valgebra's native frontend (lists, ``float``), and where vtjson is lax the lax
 meaning is expressed with the algebra so the accept/reject decision matches.
 """
 
+import contextlib
 import contextvars
+import copy
 import functools
 import importlib
 import inspect
 import math
+import operator
 import threading
 import typing
 from collections import UserString
-from collections.abc import Callable, Container, Mapping, Sequence
+from collections.abc import (
+    Callable,
+    Collection,
+    Container,
+    Generator,
+    Mapping,
+    Sequence,
+)
 from collections.abc import Set as AbstractSet
 from types import FunctionType, UnionType
 from typing import (
@@ -219,25 +229,34 @@ class _Deferred(_Waiting, wrapper):
 class _Compiled(_Waiting, compiled_schema):
     """A schema compiled once, taking `strict` when it validates, as vtjson's does.
 
-    A build made during a translation may hold the back edge of a fixpoint still
-    being closed, so it serves that translation and is not kept. A build made
-    outside one is complete, and is built once per mode.
+    vtjson reads the schema when it compiles it and takes the mode later. Here a
+    mode is built when it is first asked for, so the containers the first build
+    reads are copied, and a later one reads the copies: a schema its caller
+    changes after `compile` is, in both modes, the schema that was compiled.
+
+    One made during a translation may hold the back edge of a fixpoint still
+    being closed, so its build serves that translation and is not kept.
     """
 
-    __slots__ = ("_builds", "_schema")
+    __slots__ = ("_builds", "_held", "_schema")
 
     def __init__(self, schema: object) -> None:
         self._schema = schema
         self._builds: dict[bool, CompiledValidator] = {}
+        self._held: dict[int, tuple[object, object]] | None = None
         self._settled = None
 
     def _under(self, *, open_records: bool) -> CompiledValidator:
-        if _recursion().depth:
-            return _translate(self._schema, open_records=open_records)
         built = self._builds.get(open_records)
-        if built is None:
+        if built is not None:
+            return built
+        if self._held is None and _recursion().depth:
+            return _translate(self._schema, open_records=open_records)
+        with _reading(self._held) as read:
             built = _translate(self._schema, open_records=open_records)
-            self._builds[open_records] = built
+        if self._held is None:
+            self._held = {key: (part, _copied(part)) for key, part in read.items()}
+        self._builds[open_records] = built
         return built
 
     def __validate__(
@@ -722,15 +741,28 @@ class _Recursion:
     the placeholder standing for each while its body is built. ``depth`` says
     whether a translation is already under way, which is what makes the retry
     happen at the top rather than wherever the cycle was noticed.
+
+    ``read`` holds each container the translation read, by identity, which is
+    what a caller may change in place, wherever the schema holds it, and each
+    `wrapper` of a caller's own it asked. It is `None` where nobody reads it, so
+    a translation made outside `_reading` holds no schema after it. ``held``
+    gives the copies a compiled schema's later mode reads in place of the
+    containers, each beside its container, whose identity it keeps from reuse.
     """
 
-    __slots__ = ("depth", "edges", "path", "targets")
+    __slots__ = ("depth", "edges", "held", "path", "read", "targets")
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        read: dict[int, object] | None = None,
+        held: Mapping[int, tuple[object, object]] | None = None,
+    ) -> None:
         self.depth = 0
         self.path: set[int] = set()
         self.targets: frozenset[int] = frozenset()
         self.edges: dict[tuple[int, bool, bool], CompiledValidator] = {}
+        self.read = read
+        self.held = held
 
 
 def _recursion() -> _Recursion:
@@ -739,6 +771,28 @@ def _recursion() -> _Recursion:
     if state is None:
         state = _RECURSION.state = _Recursion()
     return state
+
+
+@contextlib.contextmanager
+def _reading(
+    held: Mapping[int, tuple[object, object]] | None = None,
+) -> Generator[dict[int, object]]:
+    """Give this thread a translation of its own, and what it reads of a schema."""
+    outer = _recursion()
+    read: dict[int, object] = {}
+    _RECURSION.state = _Recursion(read, held)
+    try:
+        yield read
+    finally:
+        _RECURSION.state = outer
+
+
+def _copied(part: object) -> object:
+    """Return a copy of a container, or the container where its class makes none."""
+    try:
+        return copy.copy(part)
+    except Exception:  # noqa: BLE001  (no copy is no reason to refuse a schema)
+        return part
 
 
 def _translate_container(
@@ -756,6 +810,10 @@ def _translate_container(
     pays only for the set of containers on the current path.
     """
     state = _recursion()
+    if state.held is not None:
+        schema = state.held.get(id(schema), (schema, schema))[1]
+    if state.read is not None:
+        state.read[id(schema)] = schema
     if state.depth:
         return _descend(
             state, schema, container, exact=exact, open_records=open_records
@@ -869,6 +927,9 @@ def _deciding_itself(schema: object, *, open_records: bool) -> CompiledValidator
     if hasattr(schema, "__validate__"):
         return _hooked(schema, open_records=open_records)
     if isinstance(schema, wrapper):
+        read = _recursion().read
+        if read is not None:
+            read[id(schema)] = schema
         made = schema.__compile__(_deferred_compiles=None)
         return _translate(made, open_records=open_records)
     return None
@@ -907,69 +968,43 @@ def _named(refusal: ValidationError, name: object) -> ValidationError:
 #: bound keeps those from growing the table.
 _KEPT = 64
 
+#: What a translation read in one container: the items a caller may change, live,
+#: and the items it held. Both are held, so no identity is ever reused.
+_Held = tuple[Collection[object], list[object]]
+
 #: Each schema `validate` and `safe_cast` translated, by its identity and its
-#: mode: the schema, held so its identity stays its own, the parts a caller may
-#: change in place with what each held, and its translation.
-_TRANSLATED: dict[
-    tuple[int, bool], tuple[object, list[tuple[object, object]], CompiledValidator]
-] = {}
+#: mode: the schema, held so its identity stays its own, what each container the
+#: translation read held, and the translation.
+_TRANSLATED: dict[tuple[int, bool], tuple[object, list[_Held], CompiledValidator]] = {}
 _TRANSLATED_LOCK = threading.Lock()
 
 
-def _closure(deferred: _Deferred) -> tuple[object, ...]:
-    """Return what a construct waiting for its mode was handed, its build's cells."""
-    cells = getattr(deferred._build, "__closure__", None) or ()  # noqa: SLF001
-    return tuple(cell.cell_contents for cell in cells)
+def _contents(part: object) -> list[_Held]:
+    """Return what ``part`` holds now, beside the live view a later call reads.
 
-
-def _holds(part: object) -> object:
-    """Return what a part a caller may change in place holds now, by identity."""
-    if isinstance(part, Mapping):
-        return [
-            (key if type(key) is str else id(key), id(value))
-            for key, value in part.items()
-        ]
-    if isinstance(part, AbstractSet):
-        return set(part)
-    if isinstance(part, Sequence):
-        return [id(value) for value in part]
-    return id(part)
-
-
-def _changeable_parts(schema: object) -> list[tuple[object, object]] | None:
-    """Return each part of ``schema`` a caller may change in place, with what it holds.
-
-    A mapping, a list and a set may be changed in place, as may one written in a
-    class of its own; a tuple, a string and a frozen set hold what they held, and
-    a construct waiting for its mode holds what it was handed, which is read
-    through. A schema holding a caller's own wrapper is `None`, kept by no table:
-    vtjson asks a wrapper's `__compile__` again on every call, and so does the
-    layer.
+    A tuple and a frozen set hold what they held, and so does the name a
+    `NewType` or an alias gives a schema, which is read as a container is.
     """
-    found: list[object] = []
-    seen: set[int] = set()
-    pending = [schema]
-    while pending:
-        part = pending.pop()
-        if id(part) in seen or isinstance(part, (str, bytes)):
-            continue
-        seen.add(id(part))
-        if isinstance(part, _Deferred):
-            pending.extend(_closure(part))
-        elif isinstance(part, wrapper):
-            return None
-        elif isinstance(part, Mapping):
-            found.append(part)
-            pending.extend(part.values())
-            pending.extend(key for key in part if type(key) is not str)
-        elif isinstance(part, AbstractSet):
-            if not isinstance(part, frozenset):
-                found.append(part)
-        elif isinstance(part, Sequence):
-            if not isinstance(part, tuple):
-                found.append(part)
-            pending.extend(part)
-    return [(part, _holds(part)) for part in found]
+    if isinstance(part, Mapping):
+        values = part.values()
+        return [(part, list(part)), (values, list(values))]
+    if isinstance(part, tuple | frozenset) or not isinstance(
+        part, AbstractSet | Sequence
+    ):
+        return []
+    return [(part, list(part))]
+
+
+def _unchanged(read: list[_Held]) -> bool:
+    """Whether every container a translation read holds the very items it held.
+
+    The items are compared by identity, since two equal ones may be two schemas,
+    `1` and `True` among them.
+    """
+    for live, held in read:
+        if len(live) != len(held) or not all(map(operator.is_, live, held)):
+            return False
+    return True
 
 
 def _translated_for_a_call(schema: object, *, open_records: bool) -> CompiledValidator:
@@ -977,27 +1012,29 @@ def _translated_for_a_call(schema: object, *, open_records: bool) -> CompiledVal
 
     vtjson compiles the schema on every call, and so did this layer: a call on
     fishtest's run schema spent nearly all its time translating. A translation is
-    kept for the schema it was made from, and served while every part a caller
-    may change in place holds what it held, so a schema changed between two calls
-    is translated again, as vtjson reads it again. A translation asked inside
-    another, which may hold a fixpoint still being closed, is not kept.
+    kept for the schema it was made from, and served while every container it read
+    holds what it held, so a schema changed between two calls is translated again,
+    as vtjson reads it again. The translation itself says which containers it
+    read, so one in an annotation's metadata or behind a class's hint is watched
+    as one in plain sight is.
+
+    A schema holding a caller's own `wrapper` is not kept, since vtjson asks its
+    `__compile__` on every call, and neither is a translation asked inside
+    another, which may hold a fixpoint still being closed.
     """
     if _recursion().depth:
         return _translate(schema, open_records=open_records)
     key = (id(schema), open_records)
     kept = _TRANSLATED.get(key)
-    if (
-        kept is not None
-        and kept[0] is schema
-        and all(_holds(part) == held for part, held in kept[1])
-    ):
+    if kept is not None and _unchanged(kept[1]):
         return kept[2]
-    built = _translate(schema, open_records=open_records)
-    parts = _changeable_parts(schema)
-    if parts is not None:
+    with _reading() as read:
+        built = _translate(schema, open_records=open_records)
+    if not any(isinstance(part, wrapper) for part in read.values()):
+        held = [contents for part in read.values() for contents in _contents(part)]
         with _TRANSLATED_LOCK:
             _TRANSLATED.pop(key, None)
-            _TRANSLATED[key] = (schema, parts, built)
+            _TRANSLATED[key] = (schema, held, built)
             while len(_TRANSLATED) > _KEPT:
                 del _TRANSLATED[next(iter(_TRANSLATED))]
     return built

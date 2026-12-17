@@ -602,17 +602,16 @@ def make_type(
             "express recursion with valgebra's recursive fixpoint"
         )
         raise NotImplementedError(msg)
-    # vtjson compiles the schema when a value is first asked about, so a schema it
-    # refuses is refused by `isinstance` rather than here.
-    validators: list[CompiledValidator] = []
     if name is None:
         name = str(schema.__name__) if hasattr(schema, "__name__") else "schema"
 
     class _Meta(type):
+        # vtjson compiles the schema at every `isinstance`, so a schema it refuses
+        # is refused there rather than here, and one a caller changes is read again.
         def __instancecheck__(cls, instance: object) -> bool:
-            if not validators:
-                validators.append(_translate(schema, open_records=not strict))
-            return validators[0].is_valid(instance)
+            return _translated_for_a_call(schema, open_records=not strict).is_valid(
+                instance
+            )
 
     return _Meta(name, (), {})
 
