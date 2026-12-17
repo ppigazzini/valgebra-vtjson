@@ -39,6 +39,16 @@ class SubZero(int):
         return 0
 
 
+class ByIndex:
+    """Items reached by index alone, so no `Iterable`, though `iter` takes it."""
+
+    def __getitem__(self, index: int) -> int:
+        return [1, 2][index]
+
+
+# One object, so a list holding it twice repeats it, though it is unequal to itself.
+NAN = float("nan")
+
 # Inside vtjson's default relative tolerance of 1.5, and unequal to it.
 NEAR = 1.5 + 1e-10
 # Outside it.
@@ -56,6 +66,28 @@ def _decide(module: Any, schema: object, obj: object) -> str:
 
 # A label, a builder run once per library, and the objects to probe.
 ROWS: list[tuple[str, Callable[[Any], object], list[object]]] = [
+    # vtjson looks an item up with `in`, which answers by identity first, and only
+    # what is an `Iterable` has items.
+    (
+        "unique",
+        lambda m: m.unique(),
+        [
+            [],
+            [1, True],
+            [1, [1]],
+            [[1], [1]],
+            [[1], [True]],
+            [NAN, NAN],
+            [NAN, float("nan")],
+            [[1], NAN, NAN],
+            [[1], NAN, float("nan")],
+            "ab",
+            "aa",
+            {"a": 1},
+            ByIndex(),
+            1,
+        ],
+    ),
     # A bare float constant. vtjson routes it through `close_to`, so a value
     # within the default relative tolerance belongs.
     ("float constant", lambda m: 1.5, [1.5, NEAR, FAR, 1.6, 1, "x", None]),  # noqa: ARG005

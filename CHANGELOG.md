@@ -412,6 +412,10 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   inside another schema as well as alone. `validate(compiled, obj, strict=False)`
   read it as it stood at that call.
 
+- `unique` refuses an object reached by index alone, which is no `Iterable`, and a
+  sequence holding one `nan` twice beside an item that does not hash, as vtjson
+  does. It admitted both.
+
 - `size` asks an end written in a subclass of `int` its own comparison, as `gt` and
   the other bounds do, and a `True` bound is asked as vtjson asks it. `size(0,
   _HalfReversed(2))` admitted every sized value where vtjson refuses a shorter one.

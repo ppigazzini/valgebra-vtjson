@@ -10,7 +10,7 @@ cannot handle, mirroring vtjson's reject.
 import math
 import operator
 import sys
-from collections.abc import Callable, Mapping, Sized
+from collections.abc import Callable, Iterable, Mapping, Sized
 from types import EllipsisType
 from typing import Any
 
@@ -365,16 +365,28 @@ def unique() -> CompiledValidator:
 
 
 def _all_distinct(obj: object) -> bool:
-    try:
-        items = list(obj)  # ty: ignore[invalid-argument-type]
-    except TypeError:
+    """Whether no item of ``obj`` repeats, asked as vtjson asks it.
+
+    vtjson compares sizes where the items hash, and otherwise looks each item up
+    in a list of those before it. `in` answers by identity before `==`, so one
+    `nan` held twice repeats and two do not.
+    """
+    if not isinstance(obj, Iterable):
         return False
     try:
-        return len(items) == len({*items})
-    except Exception:  # noqa: BLE001  (hashing is an optimization, not the answer)
-        # An element that cannot be hashed — for any reason, not only the
-        # `TypeError` an unhashable type raises — is compared instead.
-        return all(a != b for i, a in enumerate(items) for b in items[i + 1 :])
+        if isinstance(obj, Sized) and len({*obj}) == len(obj):
+            return True
+    except Exception:  # noqa: BLE001, S110  (hashing is an optimization, not the answer)
+        pass
+    seen: list[object] = []
+    try:
+        for item in obj:
+            if item in seen:
+                return False
+            seen.append(item)
+    except Exception:  # noqa: BLE001  (an iterable that cannot answer is refused)
+        return False
+    return True
 
 
 @_needs_arguments
