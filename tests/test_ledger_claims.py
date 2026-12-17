@@ -137,6 +137,24 @@ def test_the_ledger_names_the_depth_a_value_is_read_to(
     vt.validate(schema(vt), nest(depth))
 
 
+@pytest.mark.parametrize("first", ["a", "b"])
+def test_a_cycle_entered_at_two_places_is_one_fixpoint(first: str) -> None:
+    """The cycle row is a decision: vtjson refuses a value nested through the first."""
+
+    def schema() -> dict[str, object]:
+        record: dict[str, object] = {}
+        items = [record]
+        record["n?"] = items
+        entered = {"a": record, "b": items}
+        return {key: entered[key] for key in sorted(entered, key=lambda k: k != first)}
+
+    value = {"a": {"n": [{}]}, "b": [{"n": [{}]}]}
+    vg.validate(schema(), value)
+    with pytest.raises(vt.ValidationError):
+        vt.validate(schema(), value)
+    assert "| **A cycle entered at two places (decision)** |" in _LEDGER
+
+
 def test_a_refusal_reports_one_failure_as_vtjson_does() -> None:
     """The error report row: a value wrong in four places is refused by one.
 

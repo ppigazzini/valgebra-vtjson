@@ -62,9 +62,9 @@ unconditionally; valgebra makes them opt-in.
 
 Every intentional difference, with its note. Almost all concern types, errors,
 dependencies, and a few unsupported forms and do **not** change the accept/reject
-decision. The two exceptions are flagged **decision** below: valgebra follows the
-typing spec's model of literals, and it reads a value only so deep, so each
-decides differently.
+decision. The exceptions are flagged **decision** below: valgebra follows the
+typing spec's model of literals, it reads a value only so deep, and it reads a
+cycle entered at two places, where vtjson loses its way back.
 
 | Area | vtjson | valgebra compat | Migration note |
 | --- | --- | --- | --- |
@@ -84,6 +84,7 @@ decides differently.
 | `make_type`'s `subs` | performs the substitution | accepts the argument and raises `NotImplementedError` when it is non-empty | Express recursion with valgebra's `recursive` fixpoint. Ignoring the argument would build a type over a schema the caller did not ask for. |
 | Schema nesting depth | unbounded short of Python's own recursion | a schema reaching 128 levels of valgebra nesting is refused when it is built; a one-element list costs about three levels per source level, so `[[[…]]]` reaches its limit at 43 | Flatten the schema, or express the repetition with a homogeneous `[T, ...]`, which costs two levels per source level and so reaches its limit at 64. |
 | **Value nesting depth (decision)** | a value is read to its last level, until Python's recursion limit gives out — a few hundred levels, by interpreter and shape — and past it `validate` raises `RecursionError` | against a recursive schema valgebra reads a value to 128 levels of recursion, so a value nested 128 levels or deeper is rejected with `recursion_limit`, and so is it by the schema's `complement`, since the walk stopped there rather than decided | A document nested that deep is refused where vtjson admits it. The bound is valgebra's, sized so its walk fits a 1 MiB thread stack, and nothing in the layer lifts it. |
+| **A cycle entered at two places (decision)** | a schema naming two containers of one cycle, `{"a": n, "b": u}` where `u = [n]` and `n["n?"] = u`, refuses a value nested back through the first, with a message holding a `KeyError` of its own: compiling the second drops what the first reads to return | both places are the one fixpoint, so the value is admitted | None for a schema entering its cycle once. Where both libraries must agree, build the cycle twice. |
 | A `__validate__` hook | called with `name` naming the value's place, `object['k']` or `object[3]`, by keyword in most places and positionally under a sequence; an answer that is not a string is a failure where it is compared and crashes the call where it is joined into a message, under a record's field or a union's arm | called by keyword with `name="object"` wherever it sits, and an answer that is not the empty string rejects the value everywhere | Take the four parameters vtjson documents, `obj, name, strict, subs`, and answer `""` for a pass and a message for a failure. A hook that decides by its `name`, or that takes its parameters only one way, decides differently: the layer validates through valgebra, which does not tell a predicate where its value sits. |
 | A construct's class | each construct is a class, so `isinstance(s, ge)` and `class mine(ge)` can be written, and an instance carries a `__name__` | each is a function giving an instance of `compiled_schema` or `wrapper`, so the first two raise `TypeError`, and `make_type` over one names its type `schema` | Derive from `compiled_schema` or `wrapper`, which are vtjson's, and name a made type where the name matters. |
 | A bound whose `==` raises | the construct reads it when it builds, and lets the exception out | the bound's order alone is read, so the schema builds and decides | None for an ordinary bound. A rejection or a verdict where vtjson crashes is the direction this ledger already records. |
