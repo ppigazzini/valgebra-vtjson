@@ -33,7 +33,10 @@ import vtjson as vt
 
 import vtjson_compat as vg
 
-# The audited fishtest commit. Pinned so the schema cannot change under us.
+# The audited fishtest commit. Pinned so the schema cannot change under us. It is
+# the last commit whose schemas.py is written in vtjson: from the next, fishtest
+# states its documents in valgebra, and a file with no vtjson schema has nothing
+# for the two engines to compare.
 _COMMIT = "66fd95217be9b1365d9432933d8e2f5f86c9ab0a"
 _URL = (
     "https://raw.githubusercontent.com/official-stockfish/fishtest/"
@@ -41,7 +44,7 @@ _URL = (
 )
 
 # The same file on fishtest's master, and the commits that last touched it: read
-# only to say when master holds another schemas.py than the pin.
+# only to say when master holds another schemas.py written in vtjson than the pin.
 _MASTER_URL = (
     "https://raw.githubusercontent.com/official-stockfish/fishtest/"
     "master/server/fishtest/schemas.py"
@@ -49,6 +52,11 @@ _MASTER_URL = (
 _HISTORY_URL = (
     "https://api.github.com/repos/official-stockfish/fishtest/commits"
     "?path=server/fishtest/schemas.py&per_page=1"
+)
+
+# A schemas.py written in vtjson imports it; one written in valgebra does not.
+_WRITTEN_IN_VTJSON = re.compile(
+    r"^(?:from vtjson import|import vtjson\b)", re.MULTILINE
 )
 
 # The vtjson constructs schemas.py imports; injected from whichever library.
@@ -536,7 +544,36 @@ def test_fishtest_upstream_mapping_keyed_parity() -> None:
 
 
 class UpstreamMovedWarning(UserWarning):
-    """fishtest's master holds another ``schemas.py`` than the pinned commit's."""
+    """fishtest's master holds another vtjson ``schemas.py`` than the pin's."""
+
+
+def _moved_past_the_pin(pinned: str, master: str) -> bool:
+    """Whether ``master`` is a vtjson ``schemas.py`` the pin does not hold.
+
+    A file written in valgebra is no later version of the corpus: it holds no
+    vtjson schema, so there is nothing in it to pin.
+    """
+    return master != pinned and _WRITTEN_IN_VTJSON.search(master) is not None
+
+
+@pytest.mark.parametrize(
+    ("master", "moved"),
+    [
+        ("from vtjson import (\n    union,\n)\nrun = union(1)\n", False),
+        ("from vtjson import (\n    union,\n)\nrun = union(2)\n", True),
+        ("import vtjson\nrun = vtjson.union(2)\n", True),
+        ("from valgebra import (\n    union,\n)\nrun = union(2)\n", False),
+        ("import vtjson_compat as vtjson\nrun = vtjson.union(2)\n", False),
+    ],
+    ids=[
+        "the pin's file", "another vtjson file", "vtjson imported whole",
+        "a valgebra file", "the layer's module",
+    ],
+)  # fmt: skip
+def test_only_a_vtjson_file_moves_past_the_pin(master: str, *, moved: bool) -> None:
+    """A changed file is a file to pin next where vtjson writes it, alone."""
+    pinned = "from vtjson import (\n    union,\n)\nrun = union(1)\n"
+    assert _moved_past_the_pin(pinned, master) is moved
 
 
 def test_the_pin_is_read_against_upstream() -> None:
@@ -544,12 +581,15 @@ def test_the_pin_is_read_against_upstream() -> None:
 
     A moved file is no failure of this layer: the pin is what the conformance
     claim reads. The warning names the commit that last touched the file, the
-    one to read and pin next, so the pin does not age unread.
+    one to read and pin next, so the pin does not age unread. A master written
+    in valgebra holds no vtjson schema, and leaves the pin the newest file the
+    two engines can read.
     """
     pinned, master = _fetched(_URL), _fetched(_MASTER_URL)
     if pinned is None or master is None:
         pytest.skip("the fishtest schema source is not reachable (offline)")
-    if master == pinned:
+    assert _WRITTEN_IN_VTJSON.search(pinned), "the pin holds no vtjson schema"
+    if not _moved_past_the_pin(pinned, master):
         return
     history = _fetched(_HISTORY_URL)
     try:
