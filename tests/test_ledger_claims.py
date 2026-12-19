@@ -267,3 +267,89 @@ def test_a_refusal_names_its_schema_as_vtjson_does(
     with pytest.raises(vg.ValidationError) as refused:
         vg.validate(make(vg), value, "run")
     assert refused.value.errors[0]["expected"] == f"a passing {named.group(1)}"
+
+
+def _counting() -> tuple[Callable[[object], bool], list[int]]:
+    """Return a check admitting an even integer, and the count of its calls."""
+    calls = [0]
+
+    def check(value: object) -> bool:
+        calls[0] += 1
+        return type(value) is int and value % 2 == 0
+
+    return check, calls
+
+
+@pytest.mark.parametrize(
+    ("make", "value", "told", "asked"),
+    [
+        (lambda m, check: m.union(check, int), 5, 1, (0, 0, 0)),
+        (lambda m, check: m.intersect(check, int), "x", 1, (0, 0, 0)),
+        (lambda m, check: m.intersect(m.regex("a+"), check), 2, 0, (1, 1, 1)),
+        (lambda m, check: m.union([check, ...], [int, ...]), [2, 4], 2, (0, 0, 0)),
+        (lambda m, check: m.union(check, m.div(3)), "a", 1, (1, 2, 2)),
+    ],
+    ids=[
+        "beside a kind", "refused by a kind", "beside a pattern", "on items",
+        "explained",
+    ],
+)  # fmt: skip
+def test_a_check_runs_where_valgebras_walk_reaches_it(
+    make: Callable[[Any, object], object],
+    value: object,
+    told: int,
+    asked: tuple[int, int, int],
+) -> None:
+    """The row "How often a check runs": a decision alike, a count apart.
+
+    vtjson runs the check each time it reaches it in the order written; the
+    layer runs it where valgebra's walk does, after every member that runs no
+    Python, and `validate` and `safe_cast` decide a refused value before they
+    explain it. ``told`` is vtjson's count, and ``asked`` the layer's under
+    `is_valid`, `validate` and `safe_cast`.
+    """
+    check, calls = _counting()
+    expected = _accepts_by(lambda: vt.validate(make(vt, check), value))
+    assert calls[0] == told
+    layer = make(vg, check)
+    counted = []
+    for decide in (
+        lambda: vg.compile(layer).is_valid(value),
+        lambda: _accepts_by(lambda: vg.validate(layer, value)),
+        lambda: _accepts_by(lambda: vg.safe_cast(layer, value)),
+    ):
+        calls[0] = 0
+        assert decide() is expected
+        counted.append(calls[0])
+    assert tuple(counted) == asked
+    assert "| How often a check runs |" in _LEDGER
+
+
+def test_a_refusal_names_the_member_valgebra_finds_refusing() -> None:
+    """The row "How often a check runs": the member a refusal names.
+
+    vtjson asks an intersection's members in the order written and names the
+    first that refuses; valgebra asks the kind before the check, so the layer
+    names the kind and runs the check no time.
+    """
+    check, calls = _counting()
+    with pytest.raises(vt.ValidationError) as told:
+        vt.validate(vt.intersect(check, int), "x")
+    assert "is not of type 'check'" in str(told.value)
+    calls[0] = 0
+    with pytest.raises(vg.ValidationError) as refused:
+        vg.validate(vg.intersect(check, int), "x")
+    assert refused.value.errors[0]["code"] == "int_type"
+    assert calls[0] == 0
+    row = next(
+        line for line in _LEDGER.splitlines() if "| How often a check runs |" in line
+    )
+    assert 'refuses `"x"` as no `int`' in row
+
+
+def _accepts_by(call: Callable[[], object]) -> bool:
+    try:
+        call()
+    except (vt.ValidationError, vg.ValidationError):
+        return False
+    return True
