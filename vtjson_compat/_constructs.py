@@ -497,7 +497,7 @@ def fields(d: Mapping[object, object]) -> CompiledValidator:
         msg = f"the attributes {d!r} are not a Mapping"
         raise SchemaError(msg)
     for name in d:
-        if not isinstance(name, str | optional_key):
+        if not isinstance(name, (str, optional_key)):
             msg = f"the attribute name {name!r} is not a string or an optional_key"
             raise SchemaError(msg)
     # Two spellings of one name are one attribute holding the schema written

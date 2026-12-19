@@ -239,6 +239,28 @@ def test_no_annotation_names_a_generic_without_its_parameters() -> None:
     assert not bare, f"unparameterized annotations: {bare}"
 
 
+def test_no_kind_is_asked_of_a_union() -> None:
+    """`isinstance` is handed a tuple of classes, never `A | B`.
+
+    The two decide alike, and `A | B` builds a `types.UnionType` at every call
+    before the question is asked. `_is_key_schema` asks six classes of each key
+    that is not a string, so a union there is paid at every key a mapping keyed
+    by a type compiles; the performance page holds the counts.
+    """
+    unions = sorted(
+        f"{path.name}:{node.lineno}"
+        for path in sorted((_ROOT / "vtjson_compat").glob("*.py"))
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id in {"isinstance", "issubclass"}
+        and len(node.args) == 2
+        and isinstance(node.args[1], ast.BinOp)
+        and isinstance(node.args[1].op, ast.BitOr)
+    )
+    assert not unions, f"a kind asked of a union, built at every call: {unions}"
+
+
 def test_only_one_module_imports_valgebra() -> None:
     """The coupling to valgebra is one file wide.
 

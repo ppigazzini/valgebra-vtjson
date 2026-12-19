@@ -116,7 +116,7 @@ the interpreter and the release, so read them against each other.
 | `.is_valid(value)` on the compiled schema | 1,436 | |
 | `validate(compiled, value)` | 4,033 | 38,400 |
 | `validate(schema, value)`, one `schema` held by the caller | 11,420 | 282,000 |
-| `validate({...}, value)`, the schema written at the call | 79,900 | 283,000 |
+| `validate({...}, value)`, the schema written at the call | 74,900 | 283,000 |
 
 `validate` keeps the translation of a schema it was handed before, by its identity. A
 literal written at each call is a new object each time, so it is translated on every
@@ -192,6 +192,11 @@ against its reason.
   a `ge`, which make no check, pay for none.
 - **A signature is read off the code object.** `_takes_one` answers whether one argument
   fills a plain function, where `inspect.signature` builds every parameter.
+- **A kind is asked of a tuple of classes.** `isinstance(x, A | B)` builds a union at
+  every call before it asks. `_is_key_schema` asks six classes of each key that is not a
+  string, and `_contents` and `fields` ask two, each of a tuple: `{str: int}` compiles in
+  52,100 instructions, and in 71,500 asked of a union, and `{str: int, int: bool}` in
+  67,400 against 106,100 (`test_no_kind_is_asked_of_a_union`).
 
 **When `validate` is called**
 

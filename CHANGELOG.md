@@ -28,10 +28,12 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - A schema is translated in fewer steps. A record of three fields compiles in
   57,100 instructions, where vtjson's `compile` takes 255,000, so a schema
-  written at each call, which no table can keep, is validated in 79,900 against
+  written at each call, which no table can keep, is validated in 74,900 against
   283,000. A builtin is translated by its class, a record of plain names is
   handed to valgebra as it is, and a construct named at several places is built
-  once for each mode.
+  once for each mode. A kind is asked of a tuple of classes, never of a union,
+  which `A | B` builds at every call: `{str: int}` compiles in 52,100
+  instructions, where asking a union takes 71,500.
 
 - A construct asks Python only what valgebra cannot decide. `regex` runs `re`'s
   own method and is asked of strings alone; `keys`, `one_of` and `at_least_one_of`

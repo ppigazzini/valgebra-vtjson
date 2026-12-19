@@ -119,7 +119,7 @@ def _text(value: object, role: str) -> str:
 
 def _number(value: object, role: str) -> int | float:
     """Return ``value`` as a real number, or refuse the schema."""
-    if not isinstance(value, int | float):
+    if not isinstance(value, (int, float)):
         msg = f"the {role} {value!r} is not a number"
         raise SchemaError(msg)
     return value
@@ -1060,8 +1060,8 @@ def _contents(read: Iterable[object]) -> _Held:
                 items.append((part, keys))
             values = part.values()
             items.append((values, list(values)))
-        elif isinstance(part, AbstractSet | Sequence) and not isinstance(
-            part, tuple | frozenset
+        elif isinstance(part, (AbstractSet, Sequence)) and not isinstance(
+            part, (tuple, frozenset)
         ):
             items.append((part, list(part)))
     return names, items
@@ -1896,7 +1896,7 @@ def _is_key_schema(key: object) -> bool:
         return not isinstance(key, str)
     return (
         isinstance(
-            key, type | CompiledValidator | _Waiting | wrapper | AbstractSet | Mapping
+            key, (type, CompiledValidator, _Waiting, wrapper, AbstractSet, Mapping)
         )
         or callable(key)
         or hasattr(key, "__validate__")
