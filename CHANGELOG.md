@@ -22,18 +22,18 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   every part a caller may change in place holds what it held, so a schema
   changed between two calls is read again, as vtjson reads it. vtjson compiles
   the schema on every call: for a record of an integer, a string and a list of
-  strings, `validate` takes 11,400 instructions here and 282,000 there (CPython
+  strings, `validate` takes 11,500 instructions here and 285,000 there (CPython
   3.15.2). A schema holding a caller's own `wrapper` is translated on every
   call, and the table keeps the latest 64 schemas.
 
 - A schema is translated in fewer steps. A record of three fields compiles in
-  57,100 instructions, where vtjson's `compile` takes 255,000, so a schema
-  written at each call, which no table can keep, is validated in 74,900 against
-  283,000. A builtin is translated by its class, a record of plain names is
+  57,000 instructions, where vtjson's `compile` takes 255,000, so a schema
+  written at each call, which no table can keep, is validated in 77,000 against
+  286,000. A builtin is translated by its class, a record of plain names is
   handed to valgebra as it is, and a construct named at several places is built
   once for each mode. A kind is asked of a tuple of classes, never of a union,
   which `A | B` builds at every call: `{str: int}` compiles in 52,100
-  instructions, where asking a union takes 71,500.
+  instructions, where asking a union takes 70,600.
 
 - A construct asks Python only what valgebra cannot decide. `regex` runs `re`'s
   own method and is asked of strings alone; `keys`, `one_of` and `at_least_one_of`
@@ -41,7 +41,7 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   most once; `fields` and `protocol` ask each attribute's schema directly; and a
   mapping keyed by a `regex` leaves its named fields, and its values where the
   pattern is the only key, to valgebra. A lax record of ten names, which frees
-  its undeclared keys, decides ten of them in 2,756 instructions.
+  its undeclared keys, decides ten of them in 2,715 instructions.
 
 - A refusal names the place a value failed as vtjson does: its message opens
   with the name `validate` was given and the path as vtjson spells it,
@@ -100,7 +100,8 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   mostly named the constant, as vtjson does; the page records that too. Every
   other refusal compared reads as on 0.0.42, and each check runs as often.
 
-    `docs/06-performance.md` is measured on it on CPython 3.15.2 against vtjson
+    `docs/06-performance.md` counts instructions on 0.0.43, each within 1% of
+    0.0.42, and its table is timed on 0.0.42, on CPython 3.15.2 against vtjson
     2.3.0's compile-once path: the layer checks a passing value 14.9x (a bounded
     int) to 84.5x (ten thousand ints) faster, and a regex format, which both
     match with Python's `re`, 6.2x faster.
