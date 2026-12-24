@@ -1685,23 +1685,67 @@ def test_a_bound_whose_equality_raises_is_the_ledgered_build() -> None:
     assert "whose `==` raises" in _LEDGER
 
 
+_LOWER_BOUNDS: list[Callable[[Any, object], object]] = [
+    lambda m, bound: m.ge(bound),
+    lambda m, bound: m.interval(bound, ...),
+    lambda m, bound: m.gt(bound),
+]
+
+
+def _ordered_backwards(base: Any) -> Any:
+    """Build a subclass of ``base`` whose comparisons are its opposite ones."""
+    return type(
+        f"_Backwards_{base.__name__}",
+        (base,),
+        {
+            "__ge__": base.__le__,
+            "__gt__": base.__lt__,
+            "__le__": base.__ge__,
+            "__lt__": base.__gt__,
+        },
+    )
+
+
+@pytest.mark.parametrize("bound", _LOWER_BOUNDS, ids=["ge", "interval", "gt"])
 @pytest.mark.parametrize(
-    "bound",
-    [lambda m: m.ge(1.5), lambda m: m.interval(1.5, ...), lambda m: m.gt(1.5)],
-    ids=["ge", "interval", "gt"],
+    ("base", "held", "least"),
+    [
+        (int, 2, 1),
+        (float, 2.0, 1.5),
+        (float, 2.0, 1),
+        (str, "b", "a"),
+        (bytes, b"b", b"a"),
+        (tuple, (2,), (1,)),
+        (list, [2], [1]),
+        (set, {1, 2}, {1}),
+        (frozenset, frozenset({1, 2}), frozenset({1})),
+    ],
+    ids=lambda part: getattr(part, "__name__", repr(part)),
 )
 def test_a_value_with_its_own_order_is_the_ledgered_asymmetry(
-    bound: Callable[[Any], object],
+    base: Any, held: object, least: object, bound: Callable[[Any, object], object]
 ) -> None:
-    """The oracle asks the bound of the value, and the walk the value of the bound.
+    """The oracle asks the value's own comparison, and the walk what it holds.
 
-    Python asks the left operand first unless the right one's class derives from
-    it, so an integer ordered the other way round answers only the second.
+    Python asks the right operand first where its class derives from the left
+    one's, so a value ordered the other way round answers for itself.
     """
-    value = _Reversed(2)
-    assert vt.compile(bound(vt)).__validate__(value, "object", True, {}) == ""
-    assert not vg.compile(bound(vg)).is_valid(value)
+    value = _ordered_backwards(base)(held)
+    assert vt.compile(bound(vt, least)).__validate__(value, "object", True, {}) != ""
+    assert vg.compile(bound(vg, least)).is_valid(value)
     assert "order of its own" in _LEDGER
+
+
+@pytest.mark.parametrize("bound", _LOWER_BOUNDS, ids=["ge", "interval", "gt"])
+def test_a_bound_of_another_class_answers_for_a_value_with_its_own_order(
+    bound: Callable[[Any, object], object],
+) -> None:
+    """A bound whose class orders the value is asked first, so both agree."""
+    for held, admitted in ((2, True), (1, False)):
+        value = _Reversed(held)
+        read = vt.compile(bound(vt, 1.5)).__validate__(value, "object", True, {})
+        assert (read == "") is admitted
+        assert vg.compile(bound(vg, 1.5)).is_valid(value) is admitted
 
 
 @pytest.mark.parametrize(("label", "schema"), FORMS, ids=[f[0] for f in FORMS])
