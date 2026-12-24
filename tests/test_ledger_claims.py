@@ -347,6 +347,50 @@ def test_a_refusal_names_the_member_valgebra_finds_refusing() -> None:
     assert 'refuses `"x"` as no `int`' in row
 
 
+def _is_big(value: object) -> bool:
+    """Admit a dict marked big: a condition only Python can ask."""
+    return isinstance(value, dict) and value.get("big") is True
+
+
+def _tagged(tag: str) -> dict[str, object]:
+    return {"kind": tag, "big?": bool, "v": int}
+
+
+@pytest.mark.parametrize(
+    ("value", "layer"),
+    [
+        ({"kind": "a", "v": 1}, "object: expected a passing _is_big, "),
+        ({"kind": "a", "v": "x"}, "object['v']: expected int, "),
+        ({"kind": "b", "v": "x", "big": True}, "object['v']: expected int, "),
+    ],
+    ids=["the condition", "a field of the first", "a field of the second"],
+)
+@pytest.mark.parametrize(
+    "make",
+    [
+        lambda m: m.ifthen(_is_big, _tagged("a"), _tagged("b")),
+        lambda m: m.cond((_is_big, _tagged("a")), (m.anything, _tagged("b"))),
+    ],
+    ids=["ifthen", "cond"],
+)
+def test_a_refused_conditional_names_the_branch_its_constant_names(
+    make: Callable[[Any], object], value: object, layer: str
+) -> None:
+    """The row "A refused conditional": one decision, told of another branch.
+
+    vtjson asks the condition and names what the branch it picks refuses, here
+    the constant. The layer's conditional is a union of records told apart by
+    that constant, and valgebra explains a value against the one it names.
+    """
+    with pytest.raises(vt.ValidationError) as told:
+        vt.validate(make(vt), value)
+    assert str(told.value).startswith("object['kind'] ")
+    with pytest.raises(vg.ValidationError) as refused:
+        vg.validate(make(vg), value)
+    assert str(refused.value).startswith(layer)
+    assert "| A refused conditional |" in _LEDGER
+
+
 def _accepts_by(call: Callable[[], object]) -> bool:
     try:
         call()

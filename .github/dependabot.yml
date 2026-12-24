@@ -25,9 +25,9 @@ updates:
       python:
         patterns: ["*"]
     ignore:
-      # A valgebra release moves the floor and the ceiling in `pyproject.toml`,
-      # the lock and the performance page in one commit, since a 0.0.x minor is
-      # a breaking release here; a lock-only bump would leave them behind.
+      # A valgebra release moves the floor in `pyproject.toml`, the lock and the
+      # performance page in one commit, since any 0.0.x release may break a
+      # caller; a lock-only bump would leave them behind.
       - dependency-name: "valgebra"
       # The oracle is pinned, not floored: the differential suite is a claim
       # about one vtjson version, and a new one is read against the ledger

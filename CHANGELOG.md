@@ -95,7 +95,10 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   relations, takes out names the layer never used, and compares a bound with
   what a value of a builtin's subclass holds: `ge(1)` admits an `int` of 2 whose
   own comparisons are reversed, which vtjson refuses, as `docs/03-conformance.md`
-  records. Each check runs as often and each refusal reads as on 0.0.42.
+  records. A value refused by an `ifthen` or a `cond` whose branches are records
+  told apart by a constant is told of the branch its constant names, where 0.0.42
+  mostly named the constant, as vtjson does; the page records that too. Every
+  other refusal compared reads as on 0.0.42, and each check runs as often.
 
     `docs/06-performance.md` is measured on it on CPython 3.15.2 against vtjson
     2.3.0's compile-once path: the layer checks a passing value 14.9x (a bounded
