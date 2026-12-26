@@ -71,7 +71,7 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   from 3.11 to 3.15 and the free-threaded 3.14t and 3.15t run the differential
   suite, and every test reaches the outcome it reached under the 3.10 floor.
 
-- valgebra 0.0.43 or later, with no upper bound: a ceiling cannot be lifted
+- valgebra 0.0.44 or later, with no upper bound: a ceiling cannot be lifted
   from a published version, so a valgebra release installs beside the layer the
   day it is published, as valgebra names a companion's floor. 0.0.33 and 0.0.34
   add answers to relations, which the layer asks none of. 0.0.35 holds an
@@ -99,6 +99,14 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   told apart by a constant is told of the branch its constant names, where 0.0.42
   mostly named the constant, as vtjson does; the page records that too. Every
   other refusal compared reads as on 0.0.42, and each check runs as often.
+  0.0.44 answers more relations, and refuses a value of a union of records told
+  apart by a constant at that constant, naming every record's, where no record
+  holds the value's; 0.0.43 reported one of the records.
+  It reads the constant through an `intersect` of a record and a check, and
+  through a `union` or a conditional inside the union. The code there is
+  `union_error`, where 0.0.43 gave the code of the record it reported, and the
+  page records the row. No verdict differs from 0.0.43's, and each check runs as
+  often.
 
     `docs/06-performance.md` counts instructions on 0.0.43, each within 1% of
     0.0.42, and its table is timed on 0.0.42, on CPython 3.15.2 against vtjson

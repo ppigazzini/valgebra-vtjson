@@ -391,6 +391,52 @@ def test_a_refused_conditional_names_the_branch_its_constant_names(
     assert "| A refused conditional |" in _LEDGER
 
 
+@pytest.mark.parametrize(
+    ("value", "vtjsons", "layers"),
+    [
+        (
+            {"kind": "c", "v": 1},
+            "object['kind'] (value:'c') is not equal to 'a' and object['w'] is missing",
+            "object['kind']: expected one of: the literal 'a', the literal 'b', ",
+        ),
+        (
+            {"kind": "a", "v": "x"},
+            "object['v'] (value:'x') is not of type 'int' and object['w'] is missing",
+            "object['v']: expected int, ",
+        ),
+    ],
+    ids=["no arm's constant", "the first arm's constant"],
+)
+@pytest.mark.parametrize(
+    "first",
+    [lambda _, arm: arm, lambda m, arm: m.intersect(arm, m.keys("v"))],
+    ids=["a record", "a record met with a check"],
+)
+def test_a_refused_union_of_records_is_told_at_its_constant(
+    first: Callable[[Any, object], object], value: object, vtjsons: str, layers: str
+) -> None:
+    """The row "A refused union of records": one decision, told once or by arm."""
+
+    def make(m: Any) -> object:
+        return m.union(first(m, {"kind": "a", "v": int}), {"kind": "b", "w": int})
+
+    with pytest.raises(vt.ValidationError) as told:
+        vt.validate(make(vt), value)
+    assert str(told.value).startswith(vtjsons)
+    with pytest.raises(vg.ValidationError) as refused:
+        vg.validate(make(vg), value)
+    assert str(refused.value).startswith(layers)
+    row = next(
+        line
+        for line in _LEDGER.splitlines()
+        if "| A refused union of records |" in line
+    )
+    if refused.value.code == "union_error":
+        assert vtjsons in row
+        assert layers.removesuffix(", ") in row
+        assert "`union_error`" in row
+
+
 def _accepts_by(call: Callable[[], object]) -> bool:
     try:
         call()
