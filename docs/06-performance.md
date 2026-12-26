@@ -102,7 +102,7 @@ narrow margin is that choice, not a limit of the walk.
 A value is checked by valgebra's walk, in Rust, except where the layer asks
 vtjson's question in Python. So a schema is cheap where no construct in it is a
 predicate, and where it is translated once. Each count is the instructions of one
-call under `valgrind --tool=cachegrind`, on CPython 3.15.2 and valgebra 0.0.43, the
+call under `valgrind --tool=cachegrind`, on CPython 3.15.2 and valgebra 0.0.44, the
 difference of two runs of unequal length divided by the calls between them, with one
 hash seed and no address randomization. Each run is given its count of calls in six
 digits, so the two lay their memory out alike before the first call. The harness calls
@@ -113,11 +113,11 @@ move with the interpreter and the release, so read them against each other.
 
 | Call | the layer | vtjson |
 | --- | --- | --- |
-| `compile(schema)` | 57,000 | 255,000 |
-| `.is_valid(value)` on the compiled schema | 1,424 | |
-| `validate(compiled, value)` | 4,038 | 41,100 |
-| `validate(schema, value)`, one `schema` held by the caller | 11,490 | 285,000 |
-| `validate({...}, value)`, the schema written at the call | 77,000 | 286,000 |
+| `compile(schema)` | 57,300 | 254,000 |
+| `.is_valid(value)` on the compiled schema | 1,386 | |
+| `validate(compiled, value)` | 3,991 | 41,000 |
+| `validate(schema, value)`, one `schema` held by the caller | 11,440 | 284,000 |
+| `validate({...}, value)`, the schema written at the call | 75,100 | 291,000 |
 
 `validate` keeps the translation of a schema it was handed before, by its identity. A
 literal written at each call is a new object each time, so it is translated on every
@@ -127,23 +127,23 @@ one.
 
 | Schema | Value | Instructions a check |
 | --- | --- | --- |
-| `union("a", "b", "c", "d")` | `"d"` | 808 |
-| `intersect(int, ge(0))` | `5` | 1,157 |
-| `intersect([int, ...], size(1, 10))` | three integers | 1,273 |
-| `intersect(int, lambda x: x >= 0)` | `5` | 1,920 |
-| `div(3)` | `6` | 1,865 |
-| `regex("[a-z]+")` | `"abc"` | 2,693 |
-| `unique()` | ten integers | 4,228 |
-| `unique()` | ten dicts | 28,400 |
-| `email()` | `"a@b.com"` | 144,000 |
+| `union("a", "b", "c", "d")` | `"d"` | 777 |
+| `intersect(int, ge(0))` | `5` | 1,118 |
+| `intersect([int, ...], size(1, 10))` | three integers | 1,229 |
+| `intersect(int, lambda x: x >= 0)` | `5` | 1,881 |
+| `div(3)` | `6` | 1,834 |
+| `regex("[a-z]+")` | `"abc"` | 2,656 |
+| `unique()` | ten integers | 4,200 |
+| `unique()` | ten dicts | 28,300 |
+| `email()` | `"a@b.com"` | 144,500 |
 
 - A bound written in a builtin number is valgebra's own (`gt`, `ge`, `lt`, `le`,
   `interval`, `size`). One in a subclass of a number is asked by its own comparison, in
   Python, as vtjson asks it.
 - A callable, `div`, `close_to`, `regex`, `glob` and the formats are Python for each
   value: a callable costs a frame, a `regex` a match of Python's `re`, and `email` its
-  package. A kind beside one is asked first: the integer `5` costs 1,705 instructions
-  against a callable, and 811 against the callable beside `str`. A `regex` carries the
+  package. A kind beside one is asked first: the integer `5` costs 2,023 instructions
+  against a callable, and 779 against the callable beside `str`. A `regex` carries the
   kind itself.
 - `unique()` hashes the items, and looks each up among those before it where one cannot
   be hashed, so a list of dicts grows with its square.
@@ -152,11 +152,11 @@ one.
 
 | Schema, on a dict of ten keys | Instructions a check |
 | --- | --- |
-| `{str: int}` | 1,779 |
-| ten names | 2,720 |
-| `{regex("[a-z]+[0-9]"): int}` | 28,100 |
-| the same beside a name | 37,500 |
-| the same under `lax` | 37,400 |
+| `{str: int}` | 1,749 |
+| ten names | 2,712 |
+| `{regex("[a-z]+[0-9]"): int}` | 28,600 |
+| the same beside a name | 37,800 |
+| the same under `lax` | 37,300 |
 
 A key valgebra can spell, a name, a type, or a `str` narrowed by a `size`, keeps the
 whole mapping in the walk. A `regex`, a `glob` or an order bound as a key is asked of
@@ -176,16 +176,16 @@ against its reason.
 - **A record of plain names is handed over as it is.** `_spelled_as_fields` tells the
   dict whose keys valgebra spells as vtjson does, and such a dict skips the reading of
   each key that clauses, constants and two spellings of one name need. A record of fifty
-  fields compiles in 180,000 instructions, and in 1,101,000 by that reading.
+  fields compiles in 176,000 instructions, and in 1,100,000 by that reading.
 - **A construct is built once a translation.** A schema names `run_id` or `timestamp` in
   many places, and `_Recursion.built` serves one validator to all of them, one for each
   mode (`test_a_construct_named_in_many_places_is_built_once_a_mode`).
 - **What never changes is built once a process.** `_SCALAR` holds the scalar validators.
 - **A run of constants is one `Literal`.** `_arm` hands a union its strings as written:
-  a union of four compiles in 40,500 instructions, and in 55,000 with a validator for
+  a union of four compiles in 40,800 instructions, and in 53,600 with a validator for
   each.
 - **`Annotated` is written by its two attributes.** Subscripting `typing.Annotated` for
-  a new check takes 42,400 instructions, and valgebra reads two attributes of the form.
+  a new check takes 55,900 instructions, and valgebra reads two attributes of the form.
   `annotated` in `_valgebra_api.py` writes an object holding those two in 2,100, and
   every predicate and every bound goes through it.
 - **A name is written when a check asks for it.** A construct is named as vtjson names
@@ -196,8 +196,8 @@ against its reason.
 - **A kind is asked of a tuple of classes.** `isinstance(x, A | B)` builds a union at
   every call before it asks. `_is_key_schema` asks six classes of each key that is not a
   string, and `_contents` and `fields` ask two, each of a tuple: `{str: int}` compiles in
-  52,100 instructions, and in 70,600 asked of a union, and `{str: int, int: bool}` in
-  67,400 against 104,300 (`test_no_kind_is_asked_of_a_union`).
+  52,700 instructions, and in 71,700 asked of a union, and `{str: int, int: bool}` in
+  68,200 against 105,600 (`test_no_kind_is_asked_of_a_union`).
 
 **When `validate` is called**
 
@@ -214,9 +214,9 @@ against its reason.
 
 - **A class is valgebra's own instance check.** vtjson reads a class as `isinstance` and
   nothing more, which is the set `instance_of` builds (`_instance_check`,
-  `test_a_dataclass_is_the_instance_check_vtjson_reads`). A dataclass checks in 748
-  instructions, where a predicate takes 1,432, and an item of a list of them in 26, where
-  a predicate takes 732.
+  `test_a_dataclass_is_the_instance_check_vtjson_reads`). A dataclass checks in 714
+  instructions, where a predicate takes 1,366, and an item of a list of them in 26, where
+  a predicate takes 694.
 - **A bound is a refinement wherever the two libraries order alike.** `_ordered` and
   `size` build valgebra's bound, and a predicate only for a bound with an order of its own
   or one valgebra refuses, as `nan`.
@@ -226,8 +226,8 @@ against its reason.
 - **Laxness is one catch-all.** valgebra asks a catch-all only of the keys no field
   names, so a lax record frees the rest with a clause over every key. Excluding each
   declared name from that clause asks every other key about all of them: a record of
-  ten names checks a value holding ten keys more in 2,715 instructions, where the clause
-  excluding the names takes 40,900.
+  ten names checks a value holding ten keys more in 2,674 instructions, where the clause
+  excluding the names takes 35,500.
 - **A predicate keeps only the part Python must decide.** Where a key is a `regex`,
   `_clauses_beside_the_mapping` leaves the named fields and, under one clause, every
   value to valgebra, and asks Python about the keys alone.
@@ -263,8 +263,8 @@ Each of these would decide some value otherwise than vtjson.
 Each of these costs more than it saves, or saves it in the wrong place.
 
 - **An attribute record of valgebra's own for `fields` and `protocol`.** The walk checks
-  three attributes in 1,562 instructions, where the predicate takes 3,770, and building
-  it makes a `Protocol` class, 172,000 instructions at each translation against 75,200
+  three attributes in 1,371 instructions, where the predicate takes 3,696, and building
+  it makes a `Protocol` class, 137,000 instructions at each translation against 78,200
   for the whole construct. Its refusal also names an attribute as an item,
   `object['a']`.
 - **One comparison over every container a kept schema holds.** Chaining the items of them
