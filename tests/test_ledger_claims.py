@@ -360,6 +360,32 @@ def test_a_refusal_names_the_member_valgebra_finds_refusing() -> None:
     assert 'refuses `"x"` as no `int`' in row
 
 
+class _ShortText(str):
+    """Text answering 2 for its length, whatever it holds."""
+
+    __slots__ = ()
+
+    def __len__(self) -> int:
+        return 2
+
+
+class _ShortList(list[object]):
+    """A list answering 2 for its length, whatever it holds."""
+
+    def __len__(self) -> int:
+        return 2
+
+
+@pytest.mark.parametrize("value", [_ShortText("abcdef"), _ShortList([1] * 6)])
+def test_a_value_is_measured_by_what_it_holds(value: object) -> None:
+    """The row "A length of the value's own": vtjson asks the value's `__len__`."""
+    vt.validate(vt.size(1, 3), value)
+    with pytest.raises(vg.ValidationError) as refused:
+        vg.validate(vg.size(1, 3), value)
+    assert refused.value.code == "too_long"
+    assert "| A length of the value's own |" in _LEDGER
+
+
 def _is_big(value: object) -> bool:
     """Admit a dict marked big: a condition only Python can ask."""
     return isinstance(value, dict) and value.get("big") is True
