@@ -49,7 +49,7 @@ interpreter — `--python cpython-3.15.2` — if the default resolves to the wro
 one.
 
 ```bash
-VIRTUAL_ENV=/tmp/bench uv pip install "valgebra==0.0.42" "vtjson==2.3.0" \
+VIRTUAL_ENV=/tmp/bench uv pip install "valgebra==0.0.44" "vtjson==2.3.0" \
   "annotated-types>=0.8" pytest pytest-benchmark
 VIRTUAL_ENV=/tmp/bench uv pip install -e . --no-deps
 /tmp/bench/bin/python -m pytest benches/bench_vtjson_compare.py \
@@ -60,26 +60,26 @@ VIRTUAL_ENV=/tmp/bench uv pip install -e . --no-deps
 ## Baseline
 
 AMD Ryzen 7 PRO 7840U (Zen 4 "Phoenix", a 2023-era mobile part) under WSL2 on
-Linux 6.18, CPython 3.15.2 standard build, valgebra 0.0.42 from PyPI, vtjson
+Linux 6.18, CPython 3.15.2 standard build, valgebra 0.0.44 from PyPI, vtjson
 2.3.0. Mean and standard deviation over at least two hundred rounds of a single
 membership check on a passing value, median of three runs, lower is better:
 
 | Family | valgebra | vtjson | valgebra faster by |
 | --- | --- | --- | --- |
-| Scalar (`int`) | 27 ns ± 46 ns | 763 ns ± 288 ns | 27.8x |
-| Union (4 arms) | 35 ns ± 35 ns | 1.85 us ± 1.17 us | 53.0x |
-| Refinement (bounded int) | 68 ns ± 48 ns | 1.02 us ± 792 ns | 14.9x |
-| Nested record + `[str, ...]` | 86 ns ± 63 ns | 3.00 us ± 1.57 us | 34.9x |
-| Format (regex) | 156 ns ± 46 ns | 969 ns ± 468 ns | 6.2x |
-| Deep nesting (12 levels) | 225 ns ± 79 ns | 6.55 us ± 2.82 us | 29.1x |
-| Mapping `{str: int}`, 50 entries | 242 ns ± 75 ns | 14.71 us ± 9.91 us | 60.8x |
-| Record, 50 fields | 409 ns ± 130 ns | 10.93 us ± 3.80 us | 26.7x |
-| Heterogeneous `{str: int, int: bool}` | 572 ns ± 238 ns | 44.34 us ± 15.73 us | 77.6x |
-| `[int, ...]`, 10,000 elements | 14.33 us ± 5.05 us | 1211 us ± 179.35 us | 84.5x |
-| Prefix+tail `[str, int, ...]` | 39.76 us ± 12.45 us | 1210 us ± 172.58 us | 30.4x |
+| Scalar (`int`) | 31 ns ± 16 ns | 869 ns ± 522 ns | 28.4x |
+| Union (4 arms) | 38 ns ± 29 ns | 2.15 us ± 1.72 us | 56.2x |
+| Refinement (bounded int) | 61 ns ± 27 ns | 1.13 us ± 731 ns | 18.5x |
+| Nested record + `[str, ...]` | 92 ns ± 43 ns | 3.35 us ± 2.13 us | 36.6x |
+| Format (regex) | 173 ns ± 61 ns | 1.11 us ± 664 ns | 6.4x |
+| Deep nesting (12 levels) | 252 ns ± 121 ns | 7.31 us ± 3.70 us | 29.0x |
+| Mapping `{str: int}`, 50 entries | 252 ns ± 134 ns | 16.12 us ± 6.40 us | 64.1x |
+| Record, 50 fields | 454 ns ± 240 ns | 12.24 us ± 6.30 us | 27.0x |
+| Heterogeneous `{str: int, int: bool}` | 626 ns ± 322 ns | 48.52 us ± 16.12 us | 77.5x |
+| `[int, ...]`, 10,000 elements | 13.94 us ± 5.88 us | 1362 us ± 157 us | 97.7x |
+| Prefix+tail `[str, int, ...]` | 45.81 us ± 15.08 us | 1355 us ± 161 us | 29.6x |
 
 valgebra is faster on every family. The spread is wide in relative terms — a
-per-round standard deviation of a third is ordinary on a laptop under load — and
+per-round standard deviation of a half is ordinary on a laptop under load — and
 the **ratio** is the figure that travels, since both columns are measured in the
 same rounds and absorb the same noise.
 
@@ -90,7 +90,7 @@ at every position — a homogeneous `[int, ...]` is one loop over one element
 schema, where a prefix and a tail is a machine that reads a different schema at
 the front.
 
-The **format** family is the narrowest at 6.2x, and it is the one place the two
+The **format** family is the narrowest at 6.4x, and it is the one place the two
 libraries run the same engine. A pattern is matched by Python's `re` on both
 sides, because the compatibility layer holds itself to `re`'s decisions:
 valgebra's native `Regex` is a Rust engine whose dialect differs on patterns
@@ -288,8 +288,8 @@ Each of these costs more than it saves, or saves it in the wrong place.
 - These are a single machine class; re-run on your own hardware for absolute
   numbers. The ratios are what travel.
 - vtjson's default `validate(schema, obj)` recompiles the schema on every call,
-  which is slower still (for the 50-field record, ~210 us per call versus the
-  ~11 us compile-once path measured above). The table uses vtjson's compile-once
+  which is slower still (for the 50-field record, ~230 us per call versus the
+  ~12 us compile-once path measured above). The table uses vtjson's compile-once
   path, its best case, to keep the comparison fair. The layer's `validate` keeps
   the translation of a schema nothing changed in place, so its default path pays
   a comparison of the schema's containers beside the walk, not a translation

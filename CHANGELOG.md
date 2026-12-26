@@ -121,10 +121,10 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   often.
 
     `docs/06-performance.md` counts instructions on 0.0.44, each within 1.5% of
-    0.0.43, and its table is timed on 0.0.42, on CPython 3.15.2 against vtjson
-    2.3.0's compile-once path: the layer checks a passing value 14.9x (a bounded
-    int) to 84.5x (ten thousand ints) faster, and a regex format, which both
-    match with Python's `re`, 6.2x faster.
+    0.0.43, and its table is timed on 0.0.44, on CPython 3.15.2 against vtjson
+    2.3.0's compile-once path: the layer checks a passing value 18.5x (a bounded
+    int) to 97.7x (ten thousand ints) faster, and a regex format, which both
+    match with Python's `re`, 6.4x faster.
 
 - valgebra 0.0.29, below 0.0.30. 0.0.29 changes no answer, no message and no
   error code of 0.0.28: its own source differs in comments alone, and its wheels
