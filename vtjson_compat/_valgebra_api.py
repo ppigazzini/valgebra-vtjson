@@ -12,6 +12,7 @@ vocabulary valgebra reads: a marker of any other class is metadata it ignores,
 whatever attributes it carries, so ``refined`` is where every bound is built.
 """
 
+from collections.abc import Mapping
 from typing import Any
 
 import annotated_types as at
@@ -42,6 +43,7 @@ __all__ = [
     "ifthen",
     "instance_of",
     "intersect",
+    "markers",
     "nothing",
     "recursive",
     "refined",
@@ -86,17 +88,22 @@ _BOUNDS = {
 }
 
 
-def refined(**bounds: Any) -> CompiledValidator:
-    """Build a validator for ``object`` narrowed by each of ``bounds``.
+def markers(bounds: Mapping[str, Any]) -> tuple[object, ...]:
+    """Write each bound as its ``annotated_types`` marker, ``ge=0`` as ``Ge(0)``.
 
-    Each bound is written as its ``annotated_types`` marker -- ``ge=0`` as
-    ``Ge(0)`` -- since valgebra reads constraints off that vocabulary alone. No
-    bound at all is ``object`` itself, which `Annotated` cannot spell. A bound
-    arrives already checked by the construct that names it, which is why it is
-    typed loosely here and strictly nowhere else.
+    valgebra reads constraints off that vocabulary alone. A bound arrives already
+    checked by the construct that names it, which is why it is typed loosely here
+    and strictly nowhere else.
     """
-    markers = [_BOUNDS[name](value) for name, value in bounds.items()]
-    return annotated(object, *markers) if markers else anything
+    return tuple(_BOUNDS[name](value) for name, value in bounds.items())
+
+
+def refined(narrowing: tuple[object, ...]) -> CompiledValidator:
+    """Build a validator for ``object`` narrowed by each marker of ``narrowing``.
+
+    No marker at all is ``object`` itself, which `Annotated` cannot spell.
+    """
+    return annotated(object, *narrowing) if narrowing else anything
 
 
 def fixed_sequence(*elements: object) -> CompiledValidator:

@@ -59,7 +59,13 @@ from ._valgebra_api import (
     intersect as _intersect,
 )
 from ._valgebra_api import (
+    markers as _markers,
+)
+from ._valgebra_api import (
     recursive as _recursive,
+)
+from ._valgebra_api import (
+    refined as _refined,
 )
 from ._valgebra_api import (
     union as _union,
@@ -237,14 +243,18 @@ class _Compiled(_Waiting, compiled_schema):
 
     One made during a translation may hold the back edge of a fixpoint still
     being closed, so its build serves that translation and is not kept.
+
+    ``_narrowed_by`` holds the markers of a bound, which `_meet` writes on the
+    class the bound stands beside, and nothing for any other schema.
     """
 
-    __slots__ = ("_builds", "_held", "_schema")
+    __slots__ = ("_builds", "_held", "_narrowed_by", "_schema")
 
     def __init__(self, schema: object) -> None:
         self._schema = schema
         self._builds: dict[bool, CompiledValidator] = {}
         self._held: dict[int, tuple[object, object]] | None = None
+        self._narrowed_by: tuple[object, ...] = ()
         self._settled = None
 
     def _under(self, *, open_records: bool) -> CompiledValidator:
@@ -303,12 +313,10 @@ def _compile(schema: object, _deferred_compiles: object = None) -> compiled_sche
         and not hasattr(schema, "__validate__")
     ):
         return _compile(schema.__compile__(_deferred_compiles=None))
-    made = _Compiled(schema)
     if type(schema) is CompiledValidator:
-        # A built validator is itself in each mode, as `_deciding_itself` reads it.
-        made._builds = {False: schema, True: schema}  # noqa: SLF001
-        made.is_valid = schema.is_valid
-    elif not _RECURSION.state.depth:
+        return _built(schema)
+    made = _Compiled(schema)
+    if not _RECURSION.state.depth:
         made.is_valid = made._under(open_records=False).is_valid  # noqa: SLF001
     return made
 
@@ -320,6 +328,26 @@ def _deferred(build: Callable[..., CompiledValidator]) -> CompiledValidator:
     attribute from a strict build, and no static type says so.
     """
     return _Deferred(build)  # ty: ignore[invalid-explicit-return]
+
+
+def _built(
+    validator: CompiledValidator, narrowed_by: tuple[object, ...] = ()
+) -> _Compiled:
+    """Compile a validator already built, which is itself in each mode."""
+    made = _Compiled(validator)
+    made._builds = {False: validator, True: validator}  # noqa: SLF001
+    made._narrowed_by = narrowed_by  # noqa: SLF001
+    made.is_valid = validator.is_valid
+    return made
+
+
+def _narrowing(bounds: Mapping[str, object]) -> CompiledValidator:
+    """Build the values every one of ``bounds`` admits, holding their markers.
+
+    Typed as the validator it stands in for, as `_deferred` is.
+    """
+    narrowed_by = _markers(bounds)
+    return _built(_refined(narrowed_by), narrowed_by)  # ty: ignore[invalid-explicit-return]
 
 
 def _attributes(inner: Mapping[Any, CompiledValidator], name: str) -> CompiledValidator:
@@ -1181,6 +1209,31 @@ def _arm(schema: object, *, open_records: bool) -> object:
     return _translate(schema, open_records=open_records)
 
 
+def _meet(schemas: Sequence[object], *, open_records: bool) -> CompiledValidator:
+    """Meet ``schemas``, a builtin class and its bounds as one refinement.
+
+    `int` met with the values `ge(0)` admits is the set `Annotated[int, Ge(0)]`
+    denotes. valgebra checks the second as one node, and a list of them by one loop,
+    where it asks a meet of each item member by member. It builds no such node for a
+    bound the class has no order or no length for, `ge("a")` or `size(1)` beside
+    `int`, and that meet is built as it stands.
+    """
+    if schemas and type(schemas[0]) is type and schemas[0] in _SCALAR:
+        narrowed_by: list[object] = []
+        for bound in schemas[1:]:
+            if type(bound) is not _Compiled or not bound._narrowed_by:  # noqa: SLF001
+                break
+            narrowed_by += bound._narrowed_by  # noqa: SLF001
+        else:
+            try:
+                return _annotated_by(_SCALAR[schemas[0]], *narrowed_by)
+            except NotImplementedError:
+                pass
+    return _intersect(
+        *[_translate(schema, open_records=open_records) for schema in schemas]
+    )
+
+
 def _named_outright(schema: object, *, open_records: bool) -> CompiledValidator | None:
     """Translate a schema vtjson recognizes by what it is, or return `None`.
 
@@ -1245,13 +1298,9 @@ def _translate_leaf(schema: object, *, open_records: bool) -> CompiledValidator:
         # mapping, a class or a sequence is metadata it drops. Translate each
         # item as a schema, under the base's strictness, and meet them all, or
         # those four kinds constrain nothing.
-        base = _translate(
-            schema.__origin__,  # ty: ignore[missing-attribute]
+        return _meet(
+            (schema.__origin__, *metadata),  # ty: ignore[missing-attribute]
             open_records=open_records,
-        )
-        return _intersect(
-            base,
-            *(_translate(item, open_records=open_records) for item in metadata),
         )
     origin = get_origin(schema)
     if origin is not None:

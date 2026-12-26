@@ -42,8 +42,8 @@ the algebra keeps its own — `union` is valgebra's, `_union` is what the
 translator calls it.
 
 How a bound is written to valgebra belongs to the same file. valgebra reads a
-constraint off the `annotated_types` vocabulary and no other, so `refined`
-builds every bound -- `ge`, `lt`, `min_length` and the rest -- as that
+constraint off the `annotated_types` vocabulary and no other, so `markers`
+writes every bound -- `ge`, `lt`, `min_length` and the rest -- as that
 vocabulary's marker, and `annotated-types` is a runtime dependency for it.
 `annotated` writes the `Annotated` form itself, by the two attributes the form is
 read by, `__origin__` and `__metadata__`.

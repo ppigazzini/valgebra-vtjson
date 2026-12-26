@@ -397,5 +397,12 @@ that is not the `SchemaError` vtjson raises. How a bound is written matters as
 much: valgebra reads a constraint off the `annotated_types` vocabulary alone and
 ignores a marker of any other class, whatever attributes it carries, so a bound
 written that way constrains nothing and the refinement widens to **every**
-value. `refined` in `_valgebra_api.py` writes every bound as that vocabulary's
+value. `markers` in `_valgebra_api.py` writes every bound as that vocabulary's
 marker.
+
+A bound alone narrows `object`. One that follows a builtin class in a meet,
+`intersect(int, ge(0))` or `Annotated[int, ge(0)]`, is written on the class, as
+`Annotated[int, Ge(0)]`, where the class and its bounds are the whole meet
+(`_meet`). The set is the same, and valgebra checks it as one node. It refuses to
+build one for a bound the class has no order or no length for, and that meet, which
+admits nothing, stays a meet.

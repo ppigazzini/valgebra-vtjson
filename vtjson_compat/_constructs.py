@@ -23,7 +23,9 @@ from ._translate import (
     _carrying,
     _deferred,
     _integer,
+    _meet,
     _named,
+    _narrowing,
     _needs_arguments,
     _nullary,
     _number,
@@ -42,16 +44,12 @@ from ._valgebra_api import (
     ValidationError,
     anything,
     nothing,
-    refined,
 )
 from ._valgebra_api import (
     complement as _complement,
 )
 from ._valgebra_api import cond as _derived_cond
 from ._valgebra_api import ifthen as _derived_ifthen
-from ._valgebra_api import (
-    intersect as _intersect,
-)
 from ._valgebra_api import (
     union as _union,
 )
@@ -96,7 +94,7 @@ def _ordered(**bounds: object) -> CompiledValidator:
     if any(_reads_its_own_order(bound) for bound in bounds.values()):
         return _predicate(check, _this_construct())
     try:
-        return refined(**bounds)
+        return _narrowing(bounds)
     except ValueError:
         return _predicate(check, _this_construct())
 
@@ -202,7 +200,7 @@ def size(lb: int, ub: int | EllipsisType | None = None) -> CompiledValidator:
     bounds: dict[str, object] = {"min_length": low}
     if high is not None and high <= sys.maxsize:
         bounds["max_length"] = high
-    return refined(**bounds)
+    return _narrowing(bounds)
 
 
 @_wrapper_class
@@ -218,11 +216,7 @@ def union(*schemas: object) -> CompiledValidator:
 @_wrapper_class
 def intersect(*schemas: object) -> CompiledValidator:
     """Return the intersection of the given schemas (matching all of them)."""
-    return _deferred(
-        lambda *, open_records: _intersect(
-            *(_translate(s, open_records=open_records) for s in schemas)
-        )
-    )
+    return _deferred(lambda *, open_records: _meet(schemas, open_records=open_records))
 
 
 @_wrapper_class

@@ -35,6 +35,13 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   which `A | B` builds at every call: `{str: int}` compiles in 52,700
   instructions, where asking a union takes 71,700.
 
+- A builtin class met with bounds alone is one refinement: `intersect(int, ge(0))`
+  and `Annotated[int, ge(0)]` reach valgebra as `Annotated[int, Ge(0)]`, which it
+  checks as one node, and a list of them by one loop. A list of a hundred
+  integers under it checks in 6,551 instructions, where the meet takes 50,921.
+  Every value is decided as before; one that breaks two bounds of one side,
+  `size(1, 3)` beside `size(2)`, may be told of the other.
+
 - A construct asks Python only what valgebra cannot decide. `regex` runs `re`'s
   own method and is asked of strings alone; `keys`, `one_of` and `at_least_one_of`
   tell a dict by its class; `ifthen` with no else-branch asks its condition at

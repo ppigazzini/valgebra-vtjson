@@ -128,7 +128,8 @@ one.
 | Schema | Value | Instructions a check |
 | --- | --- | --- |
 | `union("a", "b", "c", "d")` | `"d"` | 777 |
-| `intersect(int, ge(0))` | `5` | 1,118 |
+| `intersect(int, ge(0))` | `5` | 979 |
+| `[intersect(int, ge(0)), ...]` | a hundred integers | 6,551 |
 | `intersect([int, ...], size(1, 10))` | three integers | 1,229 |
 | `intersect(int, lambda x: x >= 0)` | `5` | 1,881 |
 | `div(3)` | `6` | 1,834 |
@@ -220,6 +221,10 @@ against its reason.
 - **A bound is a refinement wherever the two libraries order alike.** `_ordered` and
   `size` build valgebra's bound, and a predicate only for a bound with an order of its own
   or one valgebra refuses, as `nan`.
+- **A class and its bounds are one node.** `_meet` writes `intersect(int, ge(0))` as
+  `Annotated[int, Ge(0)]`, the same set, which valgebra checks as one node, and a list of
+  them by one loop: 56 instructions an item, where a meet asked of each takes 501
+  (`test_a_class_and_its_bounds_are_one_refinement`).
 - **A mapping is one native form.** Names, types and a narrowed `str` are the clauses of
   one record (`_translate_clauses`), and which clauses also claim a declared name is
   settled when it is built, so no value pays for the question.
