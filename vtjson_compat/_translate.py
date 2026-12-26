@@ -1040,14 +1040,18 @@ def _named(refusal: ValidationError, name: object) -> ValidationError:
     `at worker_info.worker_arch:`. The message reads vtjson's place and
     valgebra's expectation, and the failure's `code`, `path`, `expected` and
     `value` stay as valgebra reports them. The refusal holds one failure, so its
-    message and the first item's are one.
+    message and the item's are one, and the item is read for each part of it:
+    valgebra works out an attribute of the refusal when it is first asked.
     """
-    place = f"{name}" + "".join(f"[{segment!r}]" for segment in refusal.path)
-    told = f"{place}: expected {refusal.expected}, got {refusal.value} [{refusal.code}]"
+    failure = refusal.errors[0]
+    path = failure["path"]
+    place = "".join([f"[{segment!r}]" for segment in path])  # ty: ignore[not-iterable]
+    told = (
+        f"{name}{place}: expected {failure['expected']}, "
+        f"got {failure['value']} [{failure['code']}]"
+    )
     refusal.args = (told,)
-    refusal.message = told
-    for failure in refusal.errors[:1]:
-        failure["message"] = told
+    refusal.message = failure["message"] = told
     return refusal
 
 

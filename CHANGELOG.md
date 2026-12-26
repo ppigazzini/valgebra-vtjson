@@ -42,6 +42,11 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Every value is decided as before; one that breaks two bounds of one side,
   `size(1, 3)` beside `size(2)`, may be told of the other.
 
+- A refusal costs a third less. The message is written from the one failure
+  valgebra lists, where it asked the error for each part: `validate` refuses a
+  record of three fields in 28,100 instructions, against 42,500, and vtjson in
+  47,000.
+
 - A construct asks Python only what valgebra cannot decide. `regex` runs `re`'s
   own method and is asked of strings alone; `keys`, `one_of` and `at_least_one_of`
   tell a dict by its class; `ifthen` with no else-branch asks its condition at

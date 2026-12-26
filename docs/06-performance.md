@@ -119,6 +119,9 @@ move with the interpreter and the release, so read them against each other.
 | `validate(schema, value)`, one `schema` held by the caller | 11,440 | 284,000 |
 | `validate({...}, value)`, the schema written at the call | 75,100 | 291,000 |
 
+A refusal costs more, since it is told. The record above, holding `2` among its
+strings, is refused by `validate` in 28,100 instructions, and by vtjson in 47,000.
+
 `validate` keeps the translation of a schema it was handed before, by its identity. A
 literal written at each call is a new object each time, so it is translated on every
 one.
@@ -248,6 +251,10 @@ against its reason.
 - **A condition is asked once.** `ifthen` with no else-branch is `(not condition) or
   then`, the set `(condition and then) or not condition` is, and a value the condition
   refuses passes at the first question.
+- **A refusal is read once.** valgebra works out each attribute of its error when it is
+  first asked. `_named` reads the one failure the error lists, for its path and every
+  part of its message, so the record above is refused in 28,100 instructions, and in
+  42,500 with an attribute asked for each part.
 - **Distinct items are told by a set.** `unique` builds one set of the items, and looks
   an item up in a list only where one cannot be hashed (`_all_distinct`).
 
