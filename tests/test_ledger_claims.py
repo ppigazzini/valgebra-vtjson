@@ -46,21 +46,34 @@ def _first_refused_depth(wrap: Callable[[Any], Any]) -> int:
     return _CEILING  # pragma: no cover - pytest.fail does not return
 
 
-SHAPES: list[tuple[str, Callable[[Any], Any]]] = [
-    ("a one-element list", lambda inner: [inner]),
-    ("a homogeneous list", lambda inner: [inner, ...]),
+# Each shape, beside the words the ledger gives the depth it is refused at.
+SHAPES: list[tuple[str, Callable[[Any], Any], str]] = [
+    ("a one-element list", lambda inner: [inner], "so `[[[…]]]` is refused at {}. "),
+    (
+        "a homogeneous list",
+        lambda inner: [inner, ...],
+        "costs one level and so is refused at {}. ",
+    ),
+    (
+        "an ifthen in its own condition",
+        lambda inner: vg.ifthen(inner, int, str),
+        "doubles at each level and, around an `int`, is refused at {} |",
+    ),
 ]
 
 
-@pytest.mark.parametrize(("label", "wrap"), SHAPES, ids=[s[0] for s in SHAPES])
+@pytest.mark.parametrize(("label", "wrap", "told"), SHAPES, ids=[s[0] for s in SHAPES])
 def test_the_ledger_names_the_depth_each_shape_reaches(
-    label: str, wrap: Callable[[Any], Any]
+    label: str, wrap: Callable[[Any], Any], told: str
 ) -> None:
     """A shape the ledger recommends is one whose cost it states."""
     depth = _first_refused_depth(wrap)
-    assert str(depth) in _LEDGER, (
+    row = next(
+        line for line in _LEDGER.splitlines() if "| Schema nesting depth" in line
+    )
+    assert told.format(depth) in row, (
         f"{label} is refused at {depth} levels and docs/03-conformance.md does "
-        f"not say so; a reader choosing between shapes needs both numbers"
+        f"not say so; a reader choosing between shapes needs each number"
     )
 
 
