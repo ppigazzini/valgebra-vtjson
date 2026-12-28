@@ -83,7 +83,7 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   from 3.11 to 3.15 and the free-threaded 3.14t and 3.15t run the differential
   suite, and every test reaches the outcome it reached under the 3.10 floor.
 
-- valgebra 0.0.44 or later, with no upper bound: a ceiling cannot be lifted
+- valgebra 0.0.45 or later, with no upper bound: a ceiling cannot be lifted
   from a published version, so a valgebra release installs beside the layer the
   day it is published, as valgebra names a companion's floor. 0.0.33 and 0.0.34
   add answers to relations, which the layer asks none of. 0.0.35 holds an
@@ -118,7 +118,11 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   through a `union` or a conditional inside the union. The code there is
   `union_error`, where 0.0.43 gave the code of the record it reported, and the
   page records the row. No verdict differs from 0.0.43's, and each check runs as
-  often.
+  often. 0.0.45 answers more relations, and under it `validate` and `safe_cast` run
+  each check of a union once on a refused value that is no dict, where 0.0.44 ran
+  it twice: `union(check, div(3))` asks the check once of `"a"`. Over 2,159 schemas
+  asked of 81 values each, every verdict and every refusal reads as on 0.0.44, and
+  no check runs more often.
 
     `docs/06-performance.md` counts instructions on 0.0.44, each within 1.5% of
     0.0.43, and its table is timed on 0.0.44, on CPython 3.15.2 against vtjson

@@ -300,11 +300,13 @@ def _counting() -> tuple[Callable[[object], bool], list[int]]:
         (lambda m, check: m.intersect(check, int), "x", 1, (0, 0, 0)),
         (lambda m, check: m.intersect(m.regex("a+"), check), 2, 0, (1, 1, 1)),
         (lambda m, check: m.union([check, ...], [int, ...]), [2, 4], 2, (0, 0, 0)),
-        (lambda m, check: m.union(check, m.div(3)), "a", 1, (1, 2, 2)),
+        (lambda _, check: {"k": check}, {"k": 3}, 1, (1, 2, 2)),
+        (lambda m, check: m.union(check, m.div(3)), "a", 1, (1, 1, 1)),
+        (lambda m, check: m.union(check, m.div(3)), {"k": 1}, 1, (1, 2, 2)),
     ],
     ids=[
         "beside a kind", "refused by a kind", "beside a pattern", "on items",
-        "explained",
+        "explained", "in a union", "in a union, of a dict",
     ],
 )  # fmt: skip
 def test_a_check_runs_where_valgebras_walk_reaches_it(
@@ -318,7 +320,8 @@ def test_a_check_runs_where_valgebras_walk_reaches_it(
     vtjson runs the check each time it reaches it in the order written; the
     layer runs it where valgebra's walk does, after every member that runs no
     Python, and `validate` and `safe_cast` decide a refused value before they
-    explain it. ``told`` is vtjson's count, and ``asked`` the layer's under
+    explain it, but for a union, which runs a check once for both on any value
+    but a dict. ``told`` is vtjson's count, and ``asked`` the layer's under
     `is_valid`, `validate` and `safe_cast`.
     """
     check, calls = _counting()
