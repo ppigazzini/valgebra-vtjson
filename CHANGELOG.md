@@ -152,12 +152,12 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   path is as on 0.0.45 and no check runs more often, `Literal` apart, whose
   reading is an entry under Fixed.
 
-    `docs/06-performance.md` counts instructions on 0.0.45, each check and each
-    refusal within 2% of 0.0.44 and a record compiled in 5% fewer, and its table is
-    timed on 0.0.45, on CPython 3.15.2 against vtjson 2.3.0's compile-once path:
-    the layer checks a passing value 18.8x (a bounded int) to 116.1x (ten thousand
-    ints) faster, and a regex format, which both match with Python's `re`, 6.2x
-    faster.
+    `docs/06-performance.md` counts instructions on 0.0.46, and its table is timed on
+    0.0.46, on CPython 3.15.2 against vtjson 2.3.0's compile-once path: the layer checks
+    a passing value 18.1x (a bounded int) to 85.0x (ten thousand ints) faster, and a regex
+    format, which both match with Python's `re`, 6.1x faster. Each check and each refusal
+    counts within 2% of 0.0.45 or fewer, but for a `regex` on a string it admits, 11%
+    more: valgebra asks an answer that is no `bool` whether it has still to run.
 
 - valgebra 0.0.29, below 0.0.30. 0.0.29 changes no answer, no message and no
   error code of 0.0.28: its own source differs in comments alone, and its wheels
