@@ -62,6 +62,8 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   names `object`, and a compiled schema's `__validate__` the name it is asked
   with. The failure's `code`, `path`, `expected` and `value` are valgebra's, as
   they were.
+  A refused key is told apart from the value under it, as valgebra 0.0.46 tells
+  it: `{int: str}` refuses `{"a": "x"}` at `object['a'], key`.
 
 - A refusal carries one failure, as vtjson's does. `validate`, `safe_cast` and
   a compiled schema's `__validate__` report the first failure of valgebra's
@@ -83,7 +85,7 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   from 3.11 to 3.15 and the free-threaded 3.14t and 3.15t run the differential
   suite, and every test reaches the outcome it reached under the 3.10 floor.
 
-- valgebra 0.0.45 or later, with no upper bound: a ceiling cannot be lifted
+- valgebra 0.0.46 or later, with no upper bound: a ceiling cannot be lifted
   from a published version, so a valgebra release installs beside the layer the
   day it is published, as valgebra names a companion's floor. 0.0.33 and 0.0.34
   add answers to relations, which the layer asks none of. 0.0.35 holds an
@@ -122,7 +124,18 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   each check of a union once on a refused value that is no dict, where 0.0.44 ran
   it twice: `union(check, div(3))` asks the check once of `"a"`. Over 2,159 schemas
   asked of 81 values each, every verdict and every refusal reads as on 0.0.44, and
-  no check runs more often.
+  no check runs more often. 0.0.46 refuses a marker of `annotated_types` and a
+  compiled pattern written where a schema goes, each of which the layer hands it
+  as the constant vtjson reads, and a predicate that answers only when awaited,
+  which the layer calls and judges by its answer's truth, as vtjson does. It
+  writes a refused value from its start and in its own key order, tells a
+  refused key from the value under it, runs a check in a union once on a refused
+  dict too, and keeps what a recursive schema answers of a value until the call
+  ends: on six nested records, each inner one read by three arms of a union,
+  `is_valid` runs a check inside at most twice a record, where vtjson runs it
+  364 times. Over 9,180 schemas asked of 81 values each, every verdict, code and
+  path is as on 0.0.45 and no check runs more often, `Literal` apart, whose
+  reading is an entry under Fixed.
 
     `docs/06-performance.md` counts instructions on 0.0.45, each check and each
     refusal within 2% of 0.0.44 and a record compiled in 5% fewer, and its table is

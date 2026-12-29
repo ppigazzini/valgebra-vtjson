@@ -643,10 +643,18 @@ def _constant(schema: object) -> CompiledValidator:
     `ParamSpec` and its `args` and `kwargs`, a `TypeVarTuple`, a forward
     reference. vtjson has no rule for any of them, so each is a constant there,
     and a refusal let out here would raise where vtjson decides.
+
+    A marker of `annotated_types` and a compiled pattern narrow a schema in
+    `Annotated`, so valgebra refuses one written in a schema's place, where vtjson
+    reads a constant. `Literal` is how valgebra takes one as the object it is.
     """
     try:
         return _validator(schema)
     except NotImplementedError:
+        pass
+    try:
+        return _validator(Literal[schema])  # ty: ignore[invalid-type-form]
+    except Exception:  # noqa: BLE001  (a marker that will not hash is compared too)
         return _equal_to(schema)
 
 
@@ -1042,10 +1050,15 @@ def _named(refusal: ValidationError, name: object) -> ValidationError:
     `value` stay as valgebra reports them. The refusal holds one failure, so its
     message and the item's are one, and the item is read for each part of it:
     valgebra works out an attribute of the refusal when it is first asked.
+
+    A path ends at a refused key as it does at the value under it, so the place
+    takes valgebra's mark, `, key`. An undeclared key takes none, since the
+    expectation names it.
     """
     failure = refusal.errors[0]
-    path = failure["path"]
-    place = "".join([f"[{segment!r}]" for segment in path])  # ty: ignore[not-iterable]
+    place = "".join([f"[{segment!r}]" for segment in failure["path"]])
+    if "part" in failure and failure["code"] != "extra_forbidden":
+        place += ", key"
     told = (
         f"{name}{place}: expected {failure['expected']}, "
         f"got {failure['value']} [{failure['code']}]"

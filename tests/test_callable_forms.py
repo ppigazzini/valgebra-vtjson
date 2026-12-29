@@ -79,6 +79,18 @@ def _generator(value: object) -> Any:
     yield value
 
 
+async def _coroutine(value: object) -> bool:
+    """Answer for ``value``; calling this returns a coroutine, which is truthy."""
+    return _is_positive(value)
+
+
+class _AsyncCallable:
+    """A predicate whose call returns a coroutine."""
+
+    async def __call__(self, value: object) -> bool:
+        return _is_positive(value)
+
+
 ROWS: list[tuple[str, Callable[..., Any]]] = [
     ("a function", _is_positive),
     ("a lambda", lambda value: value == 1),
@@ -90,18 +102,27 @@ ROWS: list[tuple[str, Callable[..., Any]]] = [
     ("a builtin", len),
     ("an unbound method", str.isdigit),
     ("a generator function", _generator),
+    ("a coroutine function", _coroutine),
+    ("a partial over a coroutine function", functools.partial(_coroutine)),
+    ("an object with an async __call__", _AsyncCallable()),
     ("operator.truth", operator.truth),
 ]
 
 VALUES: list[object] = [1, 2, -1, 0, "yes", "", "12", [1], [], None]
 
 
+@pytest.mark.filterwarnings("ignore:coroutine .* was never awaited:RuntimeWarning")
 @pytest.mark.parametrize(("label", "predicate"), ROWS, ids=[r[0] for r in ROWS])
 def test_a_callable_predicate_decides_as_vtjson_does(
     label: str,
     predicate: Callable[..., Any],
 ) -> None:
-    """Every value reaches the same verdict under both libraries."""
+    """Every value reaches the same verdict under both libraries.
+
+    A call that returns a coroutine or a generator runs none of the body, and
+    vtjson reads either as true. valgebra refuses such a predicate, so a caller's
+    function reaches it only through one of the layer's own.
+    """
     divergences = [
         (obj, a, b)
         for obj in VALUES

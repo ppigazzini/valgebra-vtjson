@@ -230,6 +230,38 @@ def test_a_refusal_names_its_place_as_vtjson_does(
     assert str(cast.value).startswith(f"object{place.removeprefix('request')}: ")
 
 
+@pytest.mark.parametrize(
+    ("schema", "value", "place", "mark"),
+    [
+        ({int: str}, {"a": "x"}, "run['a']", ", key"),
+        ({int: str}, {1: 1}, "run[1]", ""),
+        ({"r": {str: int}}, {"r": {3: 1}}, "run['r'][3]", ", key"),
+        ({"a": int, int: str}, {"a": 1, "b": 1}, "run['b']", ", key"),
+        ({"a": int}, {"a": 1, "b": 2}, "run['b']", ""),
+    ],
+    ids=["a key", "its value", "under a field", "beside a field", "undeclared"],
+)
+def test_a_refusal_tells_a_key_from_the_value_under_it(
+    schema: object, value: object, place: str, mark: str
+) -> None:
+    """The error report row: `, key` after the place says the key is refused.
+
+    vtjson says so in words, `run['a'] is not in the schema`, where a wrong value
+    is named by its schema. The path of both ends at the key, so without the mark
+    `expected int, got 'a'` reads as the value's. An undeclared key needs none,
+    since the expectation names the key.
+    """
+    with pytest.raises(vt.ValidationError) as told:
+        vt.validate(schema, value, "run")
+    refused_key = str(told.value) == f"{place} is not in the schema"
+    with pytest.raises(vg.ValidationError) as refused:
+        vg.validate(schema, value, "run")
+    assert str(refused.value).startswith(f"{place}{mark}: expected ")
+    assert (refused.value.errors[0].get("part") == "key") is refused_key
+    row = next(line for line in _LEDGER.splitlines() if "| Error report |" in line)
+    assert "`request['a'], key`" in row
+
+
 def _total_games_must_match(run: object) -> bool:
     """Refuse every run: a rule written as fishtest writes its own."""
     del run
@@ -302,7 +334,7 @@ def _counting() -> tuple[Callable[[object], bool], list[int]]:
         (lambda m, check: m.union([check, ...], [int, ...]), [2, 4], 2, (0, 0, 0)),
         (lambda _, check: {"k": check}, {"k": 3}, 1, (1, 2, 2)),
         (lambda m, check: m.union(check, m.div(3)), "a", 1, (1, 1, 1)),
-        (lambda m, check: m.union(check, m.div(3)), {"k": 1}, 1, (1, 2, 2)),
+        (lambda m, check: m.union(check, m.div(3)), {"k": 1}, 1, (1, 1, 1)),
     ],
     ids=[
         "beside a kind", "refused by a kind", "beside a pattern", "on items",
@@ -320,9 +352,9 @@ def test_a_check_runs_where_valgebras_walk_reaches_it(
     vtjson runs the check each time it reaches it in the order written; the
     layer runs it where valgebra's walk does, after every member that runs no
     Python, and `validate` and `safe_cast` decide a refused value before they
-    explain it, but for a union, which runs a check once for both on any value
-    but a dict. ``told`` is vtjson's count, and ``asked`` the layer's under
-    `is_valid`, `validate` and `safe_cast`.
+    explain it, but for a union, which runs a check of the value once for both.
+    ``told`` is vtjson's count, and ``asked`` the layer's under `is_valid`,
+    `validate` and `safe_cast`.
     """
     check, calls = _counting()
     expected = _accepts_by(lambda: vt.validate(make(vt, check), value))
@@ -339,6 +371,40 @@ def test_a_check_runs_where_valgebras_walk_reaches_it(
         counted.append(calls[0])
     assert tuple(counted) == asked
     assert "| How often a check runs |" in _LEDGER
+
+
+@pytest.mark.parametrize(("leaf", "expected"), [(2, True), (3, False)])
+def test_a_check_under_a_recursion_runs_by_place(leaf: int, expected: bool) -> None:  # noqa: FBT001
+    """The row "How often a check runs": a recursive schema's answer is kept.
+
+    Each record is read by three arms of a union, so vtjson asks the check of the
+    innermost one three times as often for each record around it. valgebra keeps
+    what the recursive schema answered of a value until the call ends, and a
+    refusal walks a value once more, to say why it is refused.
+    """
+    check, calls = _counting()
+
+    def tree(module: Any) -> Any:
+        node: dict[str, object] = {"n": check}
+        node["sub?"] = module.union([node, "a"], [node, "b"], [node, "c"])
+        return module.compile(node)
+
+    depth = 5
+    value: dict[str, object] = {"n": leaf}
+    for _ in range(depth):
+        value = {"n": 2, "sub": [value, "c"]}
+    reference, layer = tree(vt), tree(vg)
+    calls[0] = 0
+    assert _accepts_by(lambda: vt.validate(reference, value)) is expected
+    assert calls[0] == sum(3**level for level in range(depth + 1))
+    calls[0] = 0
+    assert layer.is_valid(value) is expected
+    assert calls[0] <= 2 * (depth + 1)
+    calls[0] = 0
+    assert _accepts_by(lambda: vg.validate(layer, value)) is expected
+    assert calls[0] <= 4 * (depth + 1)
+    row = next(line for line in _LEDGER.splitlines() if "| How often a check" in line)
+    assert "keeps what a recursive schema answers of a value" in row
 
 
 def test_a_refusal_names_the_member_valgebra_finds_refusing() -> None:

@@ -64,7 +64,9 @@ the leaf and in the generic arm's fallback alike. A plain function answers it
 from its code object (`_takes_one`), and anything else through `inspect`, as
 vtjson asks. vtjson calls every callable schema, and valgebra does not call a
 typing form: it reads `Iterable[int]` or a generic alias in metadata as metadata
-it ignores, which admits every value. So `_called` hands valgebra a function of
+it ignores, which admits every value. It also refuses a function written `async
+def` or holding a `yield`, whose call returns an object vtjson reads as true, so
+in vtjson the schema admits every value. So `_called` hands valgebra a function of
 its own that makes vtjson's call. vtjson reads a call that raises as a failure,
 and so does that function: let out, the raise stops valgebra's walk, and a stop
 is refused by a schema and by its `complement` alike, where vtjson's
@@ -77,6 +79,12 @@ a `TypeVarTuple`, a forward reference. vtjson reads each as a constant, so the
 layer asks the question vtjson asks, `value != schema`, of that one object.
 `P.args` reaches this rule from the generic arm below, since its origin is `P`:
 read as a predicate, it is metadata valgebra drops, and admits every value.
+
+valgebra also refuses a compiled pattern and a marker of `annotated_types` written
+where a schema goes, since each narrows a type inside `Annotated`. vtjson has no
+rule for either, so each is the constant it is, and `_constant` writes it as
+valgebra spells one, `Literal[m]`: a node, where a predicate would be asked in
+Python and would keep a mapping keyed by one out of the walk.
 
 ## A class is read by what kind of class it is
 
