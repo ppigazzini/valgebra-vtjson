@@ -1375,7 +1375,13 @@ def _translated_generic(
         if issubclass(origin, Container):
             return _foreign_generic(schema, origin, list, open_records=open_records)
     if origin is Literal:
-        return _validator(schema)
+        # vtjson reads the arguments as those of a `union`, each a schema of its
+        # own: a float a tolerance, a member of an enumeration that is a list a
+        # list of schemas. valgebra reads each as the constant the typing spec
+        # allows there.
+        return _union(
+            *(_arm(item, open_records=open_records) for item in get_args(schema))
+        )
     return _unplaced(schema)
 
 

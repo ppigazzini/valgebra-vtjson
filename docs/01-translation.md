@@ -166,6 +166,12 @@ A tuple's arguments are the elements of a tuple written out, as vtjson reads
 them: `tuple[int, str]` is `(int, str)`, a `...` anywhere but last is dropped, and
 laxness frees the positions after the declared ones.
 
+A `Literal` is the union of its arguments, each a schema of its own, as vtjson
+reads it. The typing spec allows a constant alone there, and valgebra reads each
+argument as that constant, so the two part on any argument vtjson has a rule for:
+a float is a tolerance, a class an instance check, a member of an enumeration that
+is a list or a dict a container, and one that can be called a predicate.
+
 An origin naming neither kind, and neither a union nor a `Literal`, is one vtjson
 has no rule for. It falls through to what vtjson does with any other schema, a
 call if the form is callable and equality otherwise, and `_unplaced` is that

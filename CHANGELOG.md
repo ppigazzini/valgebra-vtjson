@@ -463,6 +463,13 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- `Literal[a, b]` is `union(a, b)`, each argument a schema of its own, as vtjson
+  reads it. A float there is a tolerance, a class an instance check, a callable
+  a predicate, and a member of an enumeration that is a list, a dict or a named
+  tuple a container, where valgebra's reading took each as the constant the
+  typing spec allows: `Literal[1.5]` refused a float a rounding away, and
+  `Literal[int]` raised `NotImplementedError`.
+
 - A member of an enumeration of strings is a dict key by its text, as vtjson reads
   it. `{Color.RED: int}`, where `Color(str, Enum)` holds `RED = "red"`, asked a
   mapping for the key `Color.RED` and refused `{"red": 1}`.
