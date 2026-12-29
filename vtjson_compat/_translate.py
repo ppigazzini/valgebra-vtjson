@@ -25,6 +25,7 @@ from collections.abc import (
     Sequence,
 )
 from collections.abc import Set as AbstractSet
+from itertools import filterfalse
 from types import FunctionType, UnionType
 from typing import (
     Any,
@@ -245,15 +246,18 @@ class _Compiled(_Waiting, compiled_schema):
     being closed, so its build serves that translation and is not kept.
 
     ``_narrowed_by`` holds the markers of a bound, which `_meet` writes on the
-    class the bound stands beside, and nothing for any other schema.
+    class the bound stands beside, and nothing for any other schema. ``_matches``
+    holds what a `regex` or a `glob` asks of a string, which a mapping keyed by one
+    asks of its keys.
     """
 
-    __slots__ = ("_builds", "_held", "_narrowed_by", "_schema")
+    __slots__ = ("_builds", "_held", "_matches", "_narrowed_by", "_schema")
 
     def __init__(self, schema: object) -> None:
         self._schema = schema
         self._builds: dict[bool, CompiledValidator] = {}
         self._held: dict[int, tuple[object, object]] | None = None
+        self._matches: Callable[[str], object] | None = None
         self._narrowed_by: tuple[object, ...] = ()
         self._settled = None
 
@@ -328,6 +332,18 @@ def _deferred(build: Callable[..., CompiledValidator]) -> CompiledValidator:
     attribute from a strict build, and no static type says so.
     """
     return _Deferred(build)  # ty: ignore[invalid-explicit-return]
+
+
+def _matching(
+    match: Callable[[str], object], validator: CompiledValidator
+) -> CompiledValidator:
+    """Hold beside ``validator`` the ``match`` that decides a string under it.
+
+    Typed as the validator it stands in for, as `_deferred` is.
+    """
+    made = _built(validator)
+    made._matches = match  # noqa: SLF001
+    return made  # ty: ignore[invalid-explicit-return]
 
 
 def _built(
@@ -785,6 +801,9 @@ _SCALAR: dict[object, CompiledValidator] = {
 # the questions `_translate` asks first can answer.
 _CONSTANTS = frozenset({str, int, bool, bytes, type(None)})
 
+# The classes valgebra reads as vtjson does, where `float` admits an int here.
+_CLASSES = frozenset({str, int, bool, bytes})
+
 
 def _near(value: float) -> CompiledValidator:
     """Build the set a bare float constant denotes: the floats close to ``value``.
@@ -1093,11 +1112,13 @@ def _contents(read: Iterable[object]) -> _Held:
 
     A tuple and a frozen set hold what they held, and so does the name a
     `NewType` or an alias gives a schema, which is read as a container is.
+
+    Each kind is asked after the builtins of it, since an ABC answers in Python.
     """
     names: list[tuple[Mapping[object, object], list[object]]] = []
     items: list[tuple[Collection[object], list[object]]] = []
     for part in read:
-        if isinstance(part, Mapping):
+        if isinstance(part, (dict, Mapping)):
             keys = list(part)
             if set(map(type, keys)) <= {str}:
                 names.append((part, keys))
@@ -1105,8 +1126,8 @@ def _contents(read: Iterable[object]) -> _Held:
                 items.append((part, keys))
             values = part.values()
             items.append((values, list(values)))
-        elif isinstance(part, (AbstractSet, Sequence)) and not isinstance(
-            part, (tuple, frozenset)
+        elif not isinstance(part, (tuple, frozenset)) and isinstance(
+            part, (list, set, AbstractSet, Sequence)
         ):
             items.append((part, list(part)))
     return names, items
@@ -1216,12 +1237,15 @@ def _translate_other(schema: object, *, open_records: bool) -> CompiledValidator
 
 
 def _arm(schema: object, *, open_records: bool) -> object:
-    """Return ``schema`` as a union takes it: a constant as written, else translated.
+    """Return ``schema`` as a part of a union, a record or a list is written.
 
-    valgebra reads a run of constants as one `Literal`, for less than it takes to
-    build a validator for each and join them.
+    A constant and a builtin class stand as they are, and anything else translated:
+    valgebra reads either for less than it takes to build a validator and read
+    that, and a run of constants in a union as one `Literal`. A string is no such
+    part of a subscription, `tuple["a"]`, which holds a forward reference there.
     """
-    if type(schema) in _CONSTANTS:
+    kind = type(schema)
+    if kind in _CONSTANTS or (kind is type and schema in _CLASSES):
         return schema
     return _translate(schema, open_records=open_records)
 
@@ -1380,7 +1404,7 @@ def _translated_generic(
         # list of schemas. valgebra reads each as the constant the typing spec
         # allows there.
         return _union(
-            *(_arm(item, open_records=open_records) for item in get_args(schema))
+            *[_arm(item, open_records=open_records) for item in get_args(schema)]
         )
     return _unplaced(schema)
 
@@ -1595,9 +1619,7 @@ def _translate_list(
     # vtjson drops every `...` before reading the rest, so one anywhere else
     # denotes no position, and `[...]` repeats `object`.
     declared = [
-        _translate(item, open_records=open_records)
-        for item in schema
-        if item is not Ellipsis
+        _arm(item, open_records=open_records) for item in schema if item is not Ellipsis
     ]
     if schema and schema[-1] is Ellipsis:
         # Every position is declared by the repeat, so laxness has nothing to free.
@@ -1652,7 +1674,7 @@ def _translate_set(
     # vtjson validates every member strictly whatever mode is in force, so
     # laxness stops at the set and a member's undeclared positions stay refused.
     del open_records
-    element = _union(*(_arm(item, open_records=False) for item in schema))
+    element = _union(*[_arm(item, open_records=False) for item in schema])
     return _of_own_class(schema, _validator(set[element]))  # ty: ignore[invalid-type-form]
 
 
@@ -1662,7 +1684,10 @@ def _translate_dict(
     if not _spelled_as_fields(schema):
         return _translate_clauses(schema, open_records=open_records)
     record: dict[object, object] = {
-        key: _translate(value, open_records=open_records)
+        # Most fields hold a class, and asking that here spares a call for each.
+        key: value
+        if type(value) is type and value in _CLASSES
+        else _arm(value, open_records=open_records)
         for key, value in schema.items()
     }
     if open_records:
@@ -1694,13 +1719,13 @@ def _translate_clauses(
     catch_alls = {
         index: (
             _translate(entry.key) if entry.is_schema else _constant(entry.key),
-            _translate(entry.value, open_records=open_records),
+            _arm(entry.value, open_records=open_records),
         )
         for index, entry in enumerate(entries)
         if not entry.is_field
     }
-    translated: dict[object, CompiledValidator] = {}
-    fields: dict[str, CompiledValidator] = {}
+    translated: dict[object, object] = {}
+    fields: dict[str, object] = {}
     for index, entry in enumerate(entries):
         if not entry.is_field:
             pattern, clause = catch_alls[index]
@@ -1716,31 +1741,27 @@ def _translate_clauses(
         # The text of the key is what a mapping is asked for, whatever `str` gives:
         # a member of an enumeration of strings gives its own name.
         name = str.__str__(entry.key)
-        field = _translate(entry.value, open_records=open_records)
+        field = _arm(entry.value, open_records=open_records)
         alternatives = [
             clause for pattern, clause in catch_alls.values() if pattern.is_valid(name)
         ]
         joined = _union(field, *alternatives) if alternatives else field
         # valgebra strips one trailing `?` as the optional mark.
         fields[name if entry.required else f"{name}?"] = joined
-    translated.update(fields)
-    if open_records:
-        translated[_unclaimed_key(catch_alls)] = _anything
-    try:
-        structure = _validator(translated)
-    except NotImplementedError:
-        # valgebra keys a clause by a type, a `Literal`, or a `str` narrowed by
-        # a pattern or a length, and reads clauses whose keys overlap as a
-        # disjunction, as vtjson does. `intersect(str, size(...))` reaches it as
-        # that `str` narrowed by a length, so its dict keeps the native form.
-        # Every other key vtjson narrows reaches it as none of those: `regex`
-        # and `glob` are predicates, since vtjson's dialect is `re`'s, and
-        # `interval`, the order bounds and `size` alone narrow `object`, not
-        # `str`. Its advice for such a key is to check it *beside* the mapping
-        # rather than inside it, which is what this does, over the very clauses
-        # the loop above already compiled. Every other dict keeps the native form.
+    structure = None
+    if not any(map(_is_unspelled, schema)):
+        translated.update(fields)
+        if open_records:
+            translated[_unclaimed_key(catch_alls)] = _anything
+        structure = _spelled(translated)
+    if structure is None:
         structure = _clauses_beside_the_mapping(
-            fields, catch_alls, open_records=open_records
+            fields,
+            [
+                (entries[index].key, pattern, clause)
+                for index, (pattern, clause) in catch_alls.items()
+            ],
+            open_records=open_records,
         )
     built = _of_own_class(schema, structure)
     carried = tuple(
@@ -1749,6 +1770,31 @@ def _translate_clauses(
         if entry.required and not entry.is_field and not entry.is_schema
     )
     return _intersect(built, _carries(carried)) if carried else built
+
+
+def _spelled(translated: dict[object, object]) -> CompiledValidator | None:
+    """Build the native form of a mapping, or `None` where a key has no spelling."""
+    try:
+        return _validator(translated)
+    except NotImplementedError:
+        return None
+
+
+def _is_unspelled(key: object) -> bool:
+    """Whether ``key`` is a clause valgebra's dict literal is known not to spell.
+
+    valgebra keys a clause by a type, a `Literal`, or a `str` narrowed by a pattern or
+    a length, and reads clauses whose keys overlap as a disjunction, as vtjson does.
+    `intersect(str, size(...))` reaches it as that `str` narrowed by a length, so its
+    dict keeps the native form. A `regex` and a `glob` are predicates, since vtjson's
+    dialects are `re`'s and `pathlib`'s, and `interval`, the order bounds and `size`
+    alone narrow `object`, not `str`. valgebra's advice for such a key is to check it
+    *beside* the mapping rather than inside it. It refuses any other key it cannot
+    spell, which takes longer than telling one here.
+    """
+    return type(key) is _Compiled and (
+        key._matches is not None or bool(key._narrowed_by)  # noqa: SLF001
+    )
 
 
 def _spelled_as_fields(schema: dict[object, object]) -> bool:
@@ -1875,8 +1921,8 @@ def _read_key(key: object) -> tuple[object, bool]:
 
 
 def _clauses_beside_the_mapping(
-    fields: dict[str, CompiledValidator],
-    catch_alls: dict[int, tuple[CompiledValidator, CompiledValidator]],
+    fields: dict[str, object],
+    catch_alls: list[tuple[object, CompiledValidator, object]],
     *,
     open_records: bool,
 ) -> CompiledValidator:
@@ -1886,21 +1932,24 @@ def _clauses_beside_the_mapping(
     own value, a key some clause claims belongs when **any** claiming clause
     admits its value, and a key no clause claims belongs only under laxness.
     ``fields`` are the native form's own, so valgebra decides every named key,
-    and Python is asked of the others alone.
+    and Python is asked of the others alone. Each clause is the key as written,
+    the pattern it builds, and the schema of its values.
     """
-    if not fields and len(catch_alls) == 1 and not open_records:
-        ((pattern, clause),) = catch_alls.values()
-        return _every_key(pattern, clause)
-    clauses = [
-        (pattern.is_valid, clause.is_valid) for pattern, clause in catch_alls.values()
+    names = frozenset([name.removesuffix("?") for name in fields] if fields else ())
+    if len(catch_alls) == 1 and not open_records:
+        return _one_clause(fields, names, *catch_alls[0])
+    asked = [
+        (key, pattern, _validator(clause).is_valid)
+        for key, pattern, clause in catch_alls
     ]
-    names = frozenset(name.removesuffix("?") for name in fields)
+    clauses = [(pattern.is_valid, admits) for _, pattern, admits in asked]
+    of_text = [(_asked_of_text(key, pattern), admits) for key, pattern, admits in asked]
 
     def admitted(key: object, value: object) -> bool:
         # No clause claims the key: laxness excuses it and strictness refuses it,
         # which is what the unclaimed-key clause of the native form says.
         free = open_records
-        for matches, admits in clauses:
+        for matches, admits in of_text if type(key) is str else clauses:
             if matches(key):
                 if admits(value):
                     return True
@@ -1923,27 +1972,47 @@ def _clauses_beside_the_mapping(
     )
 
 
-def _every_key(
-    pattern: CompiledValidator, clause: CompiledValidator
-) -> CompiledValidator:
-    """Build the dicts whose every key is a ``pattern`` and every value a ``clause``.
+def _asked_of_text(key: object, pattern: CompiledValidator) -> Callable[[Any], object]:
+    """Return what decides a string under ``pattern``, the schema ``key`` builds.
 
-    One clause claims every key, so the keys and the values are asked apart, and
-    valgebra asks the values.
+    A `regex` is asked by its method of `re`, which raises on any other value, and a
+    `glob` by its check.
     """
-    matches = pattern.is_valid
+    matches = key._matches if type(key) is _Compiled else None  # noqa: SLF001
+    return pattern.is_valid if matches is None else matches
+
+
+def _one_clause(
+    fields: dict[str, object],
+    names: frozenset[str],
+    key: object,
+    pattern: CompiledValidator,
+    clause: object,
+) -> CompiledValidator:
+    """Build the dicts whose every key is a ``pattern`` or one of ``names``.
+
+    One clause claims every key no field names, so the keys and the values are asked
+    apart, and valgebra asks the values. A name the clause claims too stays among the
+    keys it is asked of, since a key may equal that name and be no text.
+    """
+    matches = _asked_of_text(key, pattern)
+    names = frozenset(filterfalse(matches, names)) if names else names
+    named = names.__contains__
 
     def check(obj: dict[object, object]) -> bool:
         try:
-            return all(map(matches, obj))
+            # A `regex` raises on a key that is no text, and so refuses it.
+            return all(map(matches, filterfalse(named, obj) if names else obj))
         except Exception:  # noqa: BLE001  (a mapping that cannot answer is not one)
             return False
 
-    return _predicate(check, _to_name(dict), kind=_validator({_anything: clause}))
+    return _predicate(
+        check, _to_name(dict), kind=_validator({**fields, _anything: clause})
+    )
 
 
 def _unclaimed_key(
-    catch_alls: dict[int, tuple[CompiledValidator, CompiledValidator]],
+    catch_alls: dict[int, tuple[CompiledValidator, object]],
 ) -> CompiledValidator:
     """Build the key schema for the keys no clause claims.
 
@@ -1964,12 +2033,12 @@ def _is_key_schema(key: object) -> bool:
     says nothing about a mapping with no int key, and neither does `{int | None:
     str}` or `{b"a": str}`, since bytes are a sequence and only text is exempt.
     """
+    if isinstance(key, type):
+        return True
     if isinstance(key, Sequence):
         return not isinstance(key, str)
     return (
-        isinstance(
-            key, (type, CompiledValidator, _Waiting, wrapper, AbstractSet, Mapping)
-        )
+        isinstance(key, (CompiledValidator, _Waiting, wrapper, AbstractSet, Mapping))
         or callable(key)
         or hasattr(key, "__validate__")
         or (_TYPE_ALIAS is not None and isinstance(key, _TYPE_ALIAS))

@@ -12,11 +12,13 @@ vocabulary valgebra reads: a marker of any other class is metadata it ignores,
 whatever attributes it carries, so ``refined`` is where every bound is built.
 """
 
+import functools
 from collections.abc import Mapping
 from typing import Any
 
 import annotated_types as at
 from valgebra import (
+    Regex,
     ValidationError,
     anything,
     complement,
@@ -45,6 +47,7 @@ __all__ = [
     "intersect",
     "markers",
     "nothing",
+    "pattern",
     "recursive",
     "refined",
     "union",
@@ -95,7 +98,16 @@ def markers(bounds: Mapping[str, Any]) -> tuple[object, ...]:
     checked by the construct that names it, which is why it is typed loosely here
     and strictly nowhere else.
     """
-    return tuple(_BOUNDS[name](value) for name, value in bounds.items())
+    return tuple([_BOUNDS[name](value) for name, value in bounds.items()])
+
+
+def pattern(regex: str) -> CompiledValidator:
+    """Build a validator for the text ``regex`` matches whole, by valgebra's engine.
+
+    Its dialect is not `re`'s, so this is for a pattern of the layer's own, which the
+    two read alike, and never for a caller's.
+    """
+    return annotated(str, Regex(regex))
 
 
 def refined(narrowing: tuple[object, ...]) -> CompiledValidator:
@@ -106,15 +118,37 @@ def refined(narrowing: tuple[object, ...]) -> CompiledValidator:
     return annotated(object, *narrowing) if narrowing else anything
 
 
+@functools.lru_cache(maxsize=64)
+def _exactly(count: int) -> tuple[object, ...]:
+    """Return the bounds of a list of ``count`` items.
+
+    `Len(count, count)` says the same, and valgebra iterates it for these two, which
+    costs as much as the rest of the list.
+    """
+    return at.MinLen(count), at.MaxLen(count)
+
+
+# How many positions of one validator are read faster as one list under a bound.
+_MANY = 3
+
+
 def fixed_sequence(*elements: object) -> CompiledValidator:
     """Build a fixed-length list validator, matched positionally element by element.
 
     valgebra reads a multi-element list literal as a fixed-length positional list,
     but a single-element ``[T]`` as a *homogeneous* list, so a one-element fixed
-    sequence is expressed as a homogeneous list pinned to length one.
+    sequence is expressed as a homogeneous list pinned to length one. So is a
+    longer one that holds the same validator at each position: the walk reads its
+    items in one loop. A builtin class is no validator, and is read as fast where
+    it stands.
     """
-    if len(elements) == 1:
-        return annotated(list[elements[0]], at.Len(1, 1))  # ty: ignore[invalid-type-form]
+    count = len(elements)
+    if count == 1 or (
+        count >= _MANY
+        and type(elements[0]) is CompiledValidator
+        and len(set(map(id, elements))) == 1
+    ):
+        return annotated([elements[0], ...], *_exactly(count))
     return CompiledValidator(list(elements))
 
 

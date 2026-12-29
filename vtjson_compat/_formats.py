@@ -14,11 +14,13 @@ import ipaddress
 import pathlib
 import re
 import sys
+from collections.abc import Callable
 from typing import Any
 from urllib.parse import urlparse
 
 from ._translate import (
     SchemaError,
+    _matching,
     _needs_arguments,
     _nullary,
     _predicate,
@@ -27,6 +29,7 @@ from ._translate import (
     _this_construct,
 )
 from ._valgebra_api import CompiledValidator
+from ._valgebra_api import pattern as _pattern
 
 
 @_needs_arguments
@@ -49,7 +52,8 @@ def regex(
     if isinstance(compiled.pattern, str):
         # `re` answers every string, so valgebra calls it with no frame of the
         # layer's between. The partial is what takes the construct's name.
-        return _predicate(functools.partial(match), _this_construct(), kind=str)
+        check = functools.partial(match)
+        return _matching(match, _predicate(check, _this_construct(), kind=str))
 
     def check(obj: object) -> bool:
         # A pattern of bytes raises on every string, which vtjson reads as a
@@ -102,7 +106,7 @@ def glob(pattern: str, name: str | None = None) -> CompiledValidator:
         except (ValueError, TypeError):
             return False
 
-    return _predicate(check, _this_construct())
+    return _matching(check, _predicate(check, _this_construct()))
 
 
 @_nullary
@@ -126,12 +130,29 @@ def url() -> CompiledValidator:
 # Named once: written in a check, `int | str` builds a union at every value.
 _ADDRESS = (int, str, bytes)
 
+_OCTET = "(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])"
+
+
+@functools.cache
+def _spells_ipv4() -> Callable[[object], bool]:
+    """Return whether a text is an address `ipaddress.IPv4Address` reads.
+
+    That is four numbers to 255 in ASCII digits, none with a leading zero.
+    """
+    return _pattern(rf"({_OCTET}\.){{3}}{_OCTET}").is_valid
+
 
 @_nullary
 def ip_address(version: int | None = None) -> CompiledValidator:
-    """Match IP addresses of the given version (4, 6, or any)."""
+    """Match IP addresses of the given version (4, 6, or any).
+
+    A pattern settles the text of an IPv4 address, which `ipaddress` takes ten times
+    as long to read, so any other text is asked whether it is an IPv6 one alone.
+    """
+    spells_ipv4 = _spells_ipv4()
+    beside_ipv4 = ipaddress.IPv6Address
     if version == 4:  # noqa: PLR2004
-        method = ipaddress.IPv4Address
+        method = beside_ipv4 = ipaddress.IPv4Address
     elif version == 6:  # noqa: PLR2004
         method = ipaddress.IPv6Address
     elif version is None:
@@ -141,10 +162,16 @@ def ip_address(version: int | None = None) -> CompiledValidator:
         raise SchemaError(msg)
 
     def check(obj: object) -> bool:
-        if not isinstance(obj, _ADDRESS):
+        if type(obj) is str and method is not ipaddress.IPv6Address:
+            if spells_ipv4(obj):
+                return True
+            asked = beside_ipv4
+        elif isinstance(obj, _ADDRESS):
+            asked = method
+        else:
             return False
         try:
-            method(obj)
+            asked(obj)
         except (ValueError, ipaddress.AddressValueError):
             return False
         return True

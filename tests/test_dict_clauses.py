@@ -209,6 +209,11 @@ def test_a_float_is_exact_as_a_key_and_near_inside_one(
 BESIDE: list[tuple[str, Callable[[Any], object]]] = [
     ("one clause", lambda m: {m.regex("a.*"): int}),
     ("a clause of no value", lambda m: {m.regex("a.*"): m.nothing()}),
+    ("the start of a key", lambda m: {m.regex("a", fullmatch=False): int}),
+    (
+        "the start of a key, beside a field",
+        lambda m: {m.regex("a", fullmatch=False): int, "name": str},
+    ),
     ("two clauses", lambda m: {m.regex("a.*"): int, m.regex(".*b"): str}),
     ("a clause and a type", lambda m: {m.regex("a.*"): int, bytes: str}),
     ("beside a field", lambda m: {m.regex("a.*"): int, "name": str}),
@@ -217,7 +222,15 @@ BESIDE: list[tuple[str, Callable[[Any], object]]] = [
     ("beside a required `?`", lambda m: {m.regex("a.*"): int, "ab\\?": str}),
     ("beside a constant", lambda m: {m.regex("a.*"): int, 1: str}),
     ("by an order bound", lambda m: {m.ge(5): int}),
+    ("by an order bound, beside a field", lambda m: {m.ge(5): int, "name?": str}),
 ]
+
+
+class _Text(str):
+    """A string of a class of its own, which `re` reads as the text it holds."""
+
+    __slots__ = ()
+
 
 _WRITTEN: list[object] = [1, "x", None]
 BESIDE_OBJECTS: list[object] = [
@@ -226,7 +239,10 @@ BESIDE_OBJECTS: list[object] = [
     ["a"],
     *(
         {key: value}
-        for key in ("a", "ab", "b", "ab?", 1, 7, b"a")
+        for key in (
+            *("a", "ab", "b", "ab?", 1, 7, b"a"),
+            *(_Text("ab"), _Text("b"), _Text("name")),
+        )
         for value in _WRITTEN
     ),
     *({"name": value, "a": other} for value in _WRITTEN for other in _WRITTEN),

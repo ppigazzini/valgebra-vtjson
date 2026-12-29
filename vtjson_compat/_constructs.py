@@ -208,7 +208,7 @@ def union(*schemas: object) -> CompiledValidator:
     """Return the union of the given schemas (a value matching any of them)."""
     return _deferred(
         lambda *, open_records: _union(
-            *(_arm(s, open_records=open_records) for s in schemas)
+            *[_arm(s, open_records=open_records) for s in schemas]
         )
     )
 

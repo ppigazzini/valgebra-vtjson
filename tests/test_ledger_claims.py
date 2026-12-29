@@ -407,6 +407,46 @@ def test_a_check_under_a_recursion_runs_by_place(leaf: int, expected: bool) -> N
     assert "keeps what a recursive schema answers of a value" in row
 
 
+class _Named:
+    """No text, and equal to the text `name`, by which a dict finds it."""
+
+    def __eq__(self, other: object) -> bool:
+        return other == "name"
+
+    def __hash__(self) -> int:
+        return hash("name")
+
+
+@pytest.mark.parametrize(
+    ("schema", "value", "reference", "layer"),
+    [
+        (lambda _: {"name": str, str: int}, 1, False, True),
+        (lambda _: {"name": str, str: int}, "x", True, True),
+        (lambda m: {"name": str, m.regex("n.*"): int}, 1, False, False),
+        (lambda m: {"name": str, m.regex("n.*"): int}, "x", True, False),
+        # No clause claims the name, so the field alone decides.
+        (lambda _: {"name": str}, "x", True, True),
+        (lambda _: {"name": str}, 1, False, False),
+        (lambda _: {"name": str, int: int}, "x", True, True),
+        (lambda m: {"name": str, m.regex("a.*"): int}, "x", True, True),
+        (lambda m: {"name": str, m.regex("a.*"): int}, 1, False, False),
+    ],
+)
+def test_a_key_equal_to_a_name_is_read_by_the_name(
+    schema: Any,
+    value: object,
+    reference: bool,  # noqa: FBT001
+    layer: bool,  # noqa: FBT001
+) -> None:
+    """The row "A key that is no text and equals a field's name"."""
+    obj = {_Named(): value}
+    assert _accepts_by(lambda: vt.validate(schema(vt), obj)) is reference
+    assert _accepts_by(lambda: vg.validate(schema(vg), obj)) is layer
+    assert "| **A key that is no text and equals a field's name (decision)** |" in (
+        _LEDGER
+    )
+
+
 def test_a_refusal_names_the_member_valgebra_finds_refusing() -> None:
     """The row "How often a check runs": the member a refusal names.
 

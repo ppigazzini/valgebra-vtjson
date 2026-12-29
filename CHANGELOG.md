@@ -27,18 +27,21 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   call, and the table keeps the latest 64 schemas.
 
 - A schema is translated in fewer steps. A record of three fields compiles in
-  54,600 instructions, where vtjson's `compile` takes 254,000, so a schema
-  written at each call, which no table can keep, is validated in 73,000 against
+  53,100 instructions, where vtjson's `compile` takes 254,000, so a schema
+  written at each call, which no table can keep, is validated in 66,700 against
   291,000. A builtin is translated by its class, a record of plain names is
   handed to valgebra as it is, and a construct named at several places is built
-  once for each mode. A kind is asked of a tuple of classes, never of a union,
-  which `A | B` builds at every call: `{str: int}` compiles in 52,800
-  instructions, where asking a union takes 71,700.
+  once for each mode. A class and a constant reach valgebra as they are written,
+  so a record of fifty fields compiles in 134,000 instructions, where a
+  validator for each takes 247,000. A kind is asked of a tuple of classes, never
+  of a union, which `A | B` builds at every call, and a list of one item is
+  bounded by `MinLen` and `MaxLen`, which valgebra reads without the Python of a
+  `Len`.
 
 - A builtin class met with bounds alone is one refinement: `intersect(int, ge(0))`
   and `Annotated[int, ge(0)]` reach valgebra as `Annotated[int, Ge(0)]`, which it
   checks as one node, and a list of them by one loop. A list of a hundred
-  integers under it checks in 6,553 instructions, where the meet takes 8,842.
+  integers under it checks in 6,536 instructions, where the meet takes 9,100.
   Every value is decided as before; one that breaks two bounds of one side,
   `size(1, 3)` beside `size(2)`, may be told of the other.
 
@@ -52,8 +55,20 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   tell a dict by its class; `ifthen` with no else-branch asks its condition at
   most once; `fields` and `protocol` ask each attribute's schema directly; and a
   mapping keyed by a `regex` leaves its named fields, and its values where the
-  pattern is the only key, to valgebra. A lax record of ten names, which frees
-  its undeclared keys, decides ten of them in 2,675 instructions.
+  pattern is the one clause, to valgebra. Its keys are asked of the match
+  itself: ten of them check in 23,000 instructions, and in 24,800 beside a name.
+  A lax record of ten names, which frees its undeclared keys, decides ten of
+  them in 2,690.
+
+- `ip_address` reads an IPv4 address by a pattern of the text `ipaddress` reads
+  as one, in 2,600 instructions where `ipaddress` takes 19,100, and asks any
+  other text whether it is an IPv6 address alone.
+
+- Three or more places of a list that hold one refinement are one list under a
+  bound, the same set, which valgebra reads in one loop: five of `intersect(int,
+  ge(0))` check in 1,700 instructions, where five places take 2,700. A list of
+  another length is refused there as `too_short` or `too_long`, in place of
+  `list_length`.
 
 - A refusal names the place a value failed as vtjson does: its message opens
   with the name `validate` was given and the path as vtjson spells it,
